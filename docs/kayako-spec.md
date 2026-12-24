@@ -76,11 +76,11 @@ Any AI agent (Antigravity, Cursor, Gemini, ChatGPT, Claude, etc.) assisting Raye
    - Feasibility summary pill (`Fits Routine` / `Schedule Clash` / `Cost or Access Barrier`).
    - Per-item Conflict Cards with verbatim original instruction, transparent reason tag, and **`Include in Doctor Note`** checkbox.
    - Editable Doctor Discussion Card (only checked barriers included) with `Polite Taglish` / `English` toggle, **`Copy for Messenger / SMS`**, and **`Send to E-Konsulta Doctor View`**.
-   - Closed-loop **"Clinician-Approved Update Received"** card once the doctor replies.
+   - Closed-loop **"Clinician-Approved Update Received"** card once the doctor replies, including downloadable **`.ics`** and **`+ Google Calendar`** quick-add buttons strictly for a **doctor-confirmed follow-up date or lab window** (never AI-altered medication doses).
 7. **Lightweight Doctor View (30-Second Clinician Brief + Quick Reply):**
    - `"Patient-Approved Share Only"` banner (unchecked barriers never leak).
    - Scannable item-by-item brief pairing original instruction ↔ shared barrier ↔ patient question + surfaced **Doctor Levers**.
-   - Clinician-controlled quick action chips + editable doctor reply note (never auto-prescribing drug swaps) → **`Send Clinician-Approved Reply`** loops back to Patient View.
+   - Clinician-controlled quick action chips + editable doctor reply note + **doctor-confirmed follow-up / lab date & time** (`suggestedCalendarEvent`, never auto-prescribing drug swaps) → **`Send Clinician-Approved Reply`** loops back to Patient View.
 8. **Built-in Safety Guardrails:**
    - Persistent clinical boundary notice (*"Do not stop or change medications without your doctor’s approval"*).
    - **Red-Flag Emergency Safeguard Banner** if pasted text/notes mention emergency symptoms.
@@ -126,6 +126,7 @@ kayako/
     │   └── redFlags.ts                 # [Marco] EN + FIL/Taglish emergency symptom patterns
     ├── lib/
     │   ├── feasibilityEngine.ts        # [Raye] Deterministic conflict rules + offline card templates
+    │   ├── calendarExport.ts           # [Raye — Phase 3A] Pure .ics & Google Calendar URL builder (doctor-confirmed follow-up/lab only)
     │   ├── gemini.ts                   # [Raye — Phase 4A Sync] Shared server-side @google/genai client & schema helpers
     │   └── storage.ts                  # [Raye — Phase 1A] SSR-safe localStorage read/write/reset helpers
     ├── i18n/
@@ -284,7 +285,7 @@ export interface ClinicianReply {
   repliedAtIso: string;
   selectedActionChips: ClinicianActionChipId[];
   doctorNote: string;
-  /** Optional Phase 5 stretch goal: doctor-confirmed follow-up / lab event for .ics / Google Calendar export (never AI-altered med doses). */
+  /** Committed core feature (Phase 3A): doctor-confirmed follow-up / lab event for .ics / Google Calendar export (never AI-altered med doses). */
   suggestedCalendarEvent?: {
     title: string;
     dateIso: string;      // "YYYY-MM-DD"
@@ -497,8 +498,8 @@ Work on **one phase at a time**. Do not mark a phase complete until its verifica
 
 - **Phase 3 — Lightweight Doctor View & Closed-Loop Sync *(Dec 25 Evening – Dec 26 Morning)***
   - **3A — Doctor View & Closed-Loop Card *(Parallel)***:
-    - **Marco:** `DoctorView.tsx` (30-Second Clinician Brief with `"Patient-Approved Share Only"` badge, surfaced **Doctor Levers**, item-by-item table, empty state, and **Quick Clinician Reply Builder** with 7 safe clinician chips + editable note).
-    - **Raye:** `ClinicianReplyCard.tsx` (closed-loop `"Clinician-Approved Update Received"` card — separate component to avoid touching `Step3Results.tsx`) + `"Reset Demo"` control + wire Doctor View & closed loop into `page.tsx`.
+    - **Marco:** `DoctorView.tsx` (30-Second Clinician Brief with `"Patient-Approved Share Only"` badge, surfaced **Doctor Levers**, item-by-item table, empty state, and **Quick Clinician Reply Builder** with 7 safe clinician chips + editable note + **doctor-confirmed follow-up / lab date & time inputs** for `suggestedCalendarEvent`).
+    - **Raye:** `src/lib/calendarExport.ts` (pure `.ics` file generator + Google Calendar URL builder strictly for doctor-confirmed follow-up/lab events) + `ClinicianReplyCard.tsx` (closed-loop `"Clinician-Approved Update Received"` card with `+ Google Calendar` and `Download .ics` buttons — separate component to avoid touching `Step3Results.tsx`) + `"Reset Demo"` control + wire Doctor View & closed loop into `page.tsx`.
   - **3B — End-to-End Verification Gate *(Together)***: Verify full Carlo closed loop live on Vercel (Patient → uncheck 1 private barrier → Send → confirm unchecked barrier NEVER leaks to Doctor View → Doctor replies → Patient sees reply).
 
 - **Phase 4 — Gemini AI Integration & Fallback Hardening *(Dec 26 Afternoon – Dec 26 Night)***
@@ -509,9 +510,9 @@ Work on **one phase at a time**. Do not mark a phase complete until its verifica
   - **4C — Live & Offline Stress Test *(Together)***: Test pasted messy Taglish plan, 1-click Sample e-Rx PNG upload, red-flag text, AND simulated API failure/timeout (verifying smooth offline fallback). Post a quick progress screenshot in the E-Konsulta FB group.
 
 - **Phase 5 — Polish, Clinical Safety Audit & Final Vercel Deploy *(Dec 27 Morning – Afternoon)***
-  - **5A — Polish & Audit *(Parallel; first approve/skip optional `.ics` Calendar stretch goal)***:
-    - **Raye:** `public/manifest.json` (PWA), Vercel production `GEMINI_API_KEY` env var, responsive/loading polish *(+ optional `src/lib/calendarExport.ts` `.ics` / Google Calendar quick-add button for doctor-confirmed follow-up/lab only — never AI-altered med doses)*.
-    - **Marco:** Full **Clinical Safety & Privacy Audit** (Section 0 checklist), complete `README.md`, and clean screenshots for `/submit`.
+  - **5A — Polish & Audit *(Parallel)***:
+    - **Raye:** `public/manifest.json` (PWA), Vercel production `GEMINI_API_KEY` env var, responsive/loading polish.
+    - **Marco:** Full **Clinical Safety & Privacy Audit** (Section 0 checklist, including verifying calendar export only fires on doctor-confirmed follow-up/lab events), complete `README.md`, and clean screenshots for `/submit`.
   - **5B — Incognito Production Gate *(Together)***: Full 3-minute Carlo walkthrough + Nanay Rosa switch + Sample e-Rx test on the live Vercel HTTPS URL in an **incognito browser** (desktop + phone) with zero console or API errors.
 
 - **Phase 6 — Submission Pack & Demo Day Rehearsal *(Dec 27 Evening – Dec 29, 9:00 AM PHT)***
@@ -525,5 +526,5 @@ Work on **one phase at a time**. Do not mark a phase complete until its verifica
 - **Phase 2:** Remind Raye to use **`/swarm`** for parallel UI component builds (only after `src/types/kayako.ts` is locked and committed) — explain how `/swarm` works and coordinate Track A/B so it never collides with Marco's files.
 - **Phase 2 (Figma — Locked `2A-0`):** Remind Raye to click **Sign in** on the Figma plugin (MCP is already built in — no manual setup) to build the 4 lightweight mobile (`375px`) wireframes + design tokens before coding `2A`.
 - **Phase 2 (UI Coding Support):** Use **Modern Web Guidance** alongside the Figma frames; decide whether to add **Impeccable** (`npx impeccable install`) during Phase 2 or save it for Phase 5 polish.
-- **Phase 5 (Approval Check):** Remind Raye to approve or skip the optional stretch goal — downloadable **`.ics` / Google Calendar quick-add button** (`ClinicianReply.suggestedCalendarEvent?`) strictly for a doctor-confirmed follow-up date or lab window (never AI-altered medication doses).
+- **Phase 3 (Core Calendar Export):** Doctor-confirmed follow-up/lab `.ics` + Google Calendar quick-add (`ClinicianReply.suggestedCalendarEvent` + `src/lib/calendarExport.ts`) is committed **core scope in Phase 3A** — never auto-schedule AI-altered medication doses.
 
