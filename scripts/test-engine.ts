@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
 import {
+  CLINICIAN_ACTION_CHIPS,
+  FRICTION_CHIPS,
+  PERSONA_PRESETS,
+  WEEKLY_BUDGET_OPTIONS,
+} from '../src/data/personas';
+import { detectRedFlags } from '../src/data/redFlags';
+import { getDictionary } from '../src/i18n/index';
+import {
   buildDoctorBrief,
   evaluateCarePlan,
   formatShiftHoursLabel,
@@ -25,89 +33,29 @@ function makeConstraints(overrides: Partial<PatientConstraints> = {}): PatientCo
   };
 }
 
-const carloItems: CarePlanItem[] = [
-  {
-    id: 'carlo_1',
-    category: 'medication',
-    name: 'Losartan 50mg',
-    originalInstruction: 'Take Losartan 50mg once daily at a consistent time you are awake.',
-    frequencyPerDay: 1,
-    courseType: 'maintenance',
-  },
-  {
-    id: 'carlo_2',
-    category: 'medication',
-    name: 'Metformin 500mg',
-    originalInstruction: 'Take Metformin 500mg 3 times a day with meals (breakfast, lunch, dinner).',
-    frequencyPerDay: 3,
-    requiresMeals: true,
-    courseType: 'maintenance',
-  },
-  {
-    id: 'carlo_3',
-    category: 'lab',
-    name: 'Fasting Blood Sugar (FBS) & Lipid Profile',
-    originalInstruction:
-      'Complete Fasting Blood Sugar (FBS) and Lipid Profile (fast 10 hours) on a weekday morning before your next visit.',
-    requiresFasting: true,
-    weekdayMorningOnly: true,
-    isBrandedOrHighCost: true,
-  },
-  {
-    id: 'carlo_4',
-    category: 'followup',
-    name: '2-Week Clinic Follow-Up',
-    originalInstruction: 'Return for a face-to-face clinic follow-up in 2 weeks with lab results.',
-    inPersonVisitRequired: true,
-  },
-];
+const carloPreset = PERSONA_PRESETS.find((p) => p.id === 'persona_carlo');
+const rosaPreset = PERSONA_PRESETS.find((p) => p.id === 'persona_rosa');
 
-const rosaItems: CarePlanItem[] = [
-  {
-    id: 'rosa_1',
-    category: 'medication',
-    name: 'Insulin Glargine Pen',
-    originalInstruction: 'Store unopened Insulin Glargine pen in refrigerator (2–8°C); inject once nightly.',
-    frequencyPerDay: 1,
-    requiresRefrigeration: true,
-    isBrandedOrHighCost: true,
-    courseType: 'maintenance',
-  },
-  {
-    id: 'rosa_2',
-    category: 'medication',
-    name: 'Co-Amoxiclav 625mg',
-    originalInstruction: 'Take Co-Amoxiclav 625mg twice daily for 7 full days without skipping.',
-    frequencyPerDay: 2,
-    isBrandedOrHighCost: true,
-    courseType: 'short_course_antibiotic',
-  },
-  {
-    id: 'rosa_3',
-    category: 'lab',
-    name: 'HbA1c, Urinalysis & Serum Creatinine',
-    originalInstruction: 'Complete HbA1c, Urinalysis, and Serum Creatinine this week.',
-    weekdayMorningOnly: true,
-    isBrandedOrHighCost: true,
-  },
-  {
-    id: 'rosa_4',
-    category: 'lifestyle',
-    name: 'Gentle Daily Mobility',
-    originalInstruction: 'Do light stretching or 10 minutes of gentle walking at home as tolerated.',
-  },
-];
+assert.ok(carloPreset, 'persona_carlo must exist in PERSONA_PRESETS');
+assert.ok(rosaPreset, 'persona_rosa must exist in PERSONA_PRESETS');
+
+const carloItems = carloPreset.carePlan.items;
+const rosaItems = rosaPreset.carePlan.items;
 
 function runSuite(name: string, fn: () => void): void {
   fn();
   console.log(`PASS: ${name}`);
 }
 
-runSuite('1. Carlo Demo Scenario (EN & Taglish cards)', () => {
+runSuite('1. Real Carlo Persona (EN & Taglish cards)', () => {
   const constraints = makeConstraints({
-    selectedChips: ['night_shift', 'no_fixed_meals', 'no_weekday_leave', 'space_out_labs'],
-    shiftHours: { enabled: true, startTime: '22:00', endTime: '06:00' },
-    weeklyBudgetRange: '500_to_1500',
+    selectedChips: carloPreset.suggestedDemoChips,
+    shiftHours: carloPreset.suggestedShiftHours ?? {
+      enabled: true,
+      startTime: '22:00',
+      endTime: '06:00',
+    },
+    weeklyBudgetRange: carloPreset.suggestedBudgetRange ?? '500_to_1500',
     includeShiftHoursInNote: true,
     includeBudgetRangeInNote: false,
   });
@@ -129,13 +77,13 @@ runSuite('1. Carlo Demo Scenario (EN & Taglish cards)', () => {
   assert.ok(byId.get('carlo_4')?.matchedRuleIds.includes('RULE_09_FOLLOWUP_TRAVEL'));
 
   const cardTl = generateOfflineDoctorCard({
-    patientLabel: 'Carlo (Fictional Demo)',
+    patientLabel: carloPreset.carePlan.patientLabel,
     tone: 'tl',
     assessments,
     constraints,
   });
   const cardEn = generateOfflineDoctorCard({
-    patientLabel: 'Carlo (Fictional Demo)',
+    patientLabel: carloPreset.carePlan.patientLabel,
     tone: 'en',
     assessments,
     constraints,
@@ -149,9 +97,9 @@ runSuite('1. Carlo Demo Scenario (EN & Taglish cards)', () => {
   assert.ok(!cardEn.includes('₱500 – ₱1,500'));
 });
 
-runSuite('2. Nanay Rosa Demo Scenario', () => {
+runSuite('2. Real Nanay Rosa Persona', () => {
   const constraints = makeConstraints({
-    selectedChips: ['no_fridge', 'prefer_generic', 'buy_weekly_tingi', 'space_out_labs', 'need_public_philhealth_lab'],
+    selectedChips: rosaPreset.suggestedDemoChips,
   });
 
   const assessments = evaluateCarePlan(rosaItems, constraints);
@@ -173,7 +121,10 @@ runSuite('2. Nanay Rosa Demo Scenario', () => {
 });
 
 runSuite('3. Remaining rules (RULE_02, RULE_10, overnight shift-only, multi-lab budget)', () => {
-  assert.equal(formatShiftHoursLabel({ enabled: true, startTime: '22:00', endTime: '06:00' }), '10:00 PM – 6:00 AM');
+  assert.equal(
+    formatShiftHoursLabel({ enabled: true, startTime: '22:00', endTime: '06:00' }),
+    '10:00 PM – 6:00 AM'
+  );
   assert.equal(isOvernightShift({ enabled: true, startTime: '22:00', endTime: '06:00' }), true);
   assert.equal(isOvernightShift({ enabled: true, startTime: '09:00', endTime: '17:00' }), false);
   assert.equal(isOvernightShift({ enabled: false, startTime: '22:00', endTime: '06:00' }), false);
@@ -238,13 +189,13 @@ runSuite('4. Empty constraints return all fits and polite no-conflict card', () 
   assert.equal(assessments.every((a) => a.severity === 'fits'), true);
 
   const message = generateOfflineDoctorCard({
-    patientLabel: 'Carlo (Fictional Demo)',
+    patientLabel: carloPreset.carePlan.patientLabel,
     tone: 'en',
     assessments,
     constraints,
   });
   const brief = buildDoctorBrief({
-    patientLabel: 'Carlo (Fictional Demo)',
+    patientLabel: carloPreset.carePlan.patientLabel,
     cardTone: 'en',
     patientMessageText: message,
     assessments,
@@ -253,14 +204,14 @@ runSuite('4. Empty constraints return all fits and polite no-conflict card', () 
   });
 
   assert.equal(brief.sharedConflicts.length, 0);
-  assert.equal(brief.fitsCount, 4);
-  assert.equal(brief.totalItemsCount, 4);
+  assert.equal(brief.fitsCount, carloItems.length);
+  assert.equal(brief.totalItemsCount, carloItems.length);
   assert.ok(message.toLowerCase().includes('manageable'));
 });
 
 runSuite('5. Anti-hiya privacy isolation', () => {
   const constraints = makeConstraints({
-    selectedChips: ['night_shift', 'no_fixed_meals', 'no_weekday_leave', 'space_out_labs'],
+    selectedChips: carloPreset.suggestedDemoChips,
     shiftHours: { enabled: true, startTime: '22:00', endTime: '06:00' },
     weeklyBudgetRange: '500_to_1500',
     includeShiftHoursInNote: false,
@@ -272,13 +223,13 @@ runSuite('5. Anti-hiya privacy isolation', () => {
   );
 
   const card = generateOfflineDoctorCard({
-    patientLabel: 'Carlo (Fictional Demo)',
+    patientLabel: carloPreset.carePlan.patientLabel,
     tone: 'en',
     assessments,
     constraints,
   });
   const brief = buildDoctorBrief({
-    patientLabel: 'Carlo (Fictional Demo)',
+    patientLabel: carloPreset.carePlan.patientLabel,
     cardTone: 'en',
     patientMessageText: card,
     assessments,
@@ -299,7 +250,7 @@ runSuite('5. Anti-hiya privacy isolation', () => {
     includeBudgetRangeInNote: true,
   });
   const preferNotBrief = buildDoctorBrief({
-    patientLabel: 'Carlo (Fictional Demo)',
+    patientLabel: carloPreset.carePlan.patientLabel,
     cardTone: 'en',
     patientMessageText: 'test',
     assessments,
@@ -311,25 +262,34 @@ runSuite('5. Anti-hiya privacy isolation', () => {
 
 runSuite('6. Clinical safety & verbatim instruction preservation', () => {
   const constraints = makeConstraints({
-    selectedChips: ['night_shift', 'no_fixed_meals', 'prefer_generic', 'space_out_labs'],
+    selectedChips: [
+      'night_shift',
+      'no_fixed_meals',
+      'no_fridge',
+      'prefer_generic',
+      'space_out_labs',
+    ],
   });
-  const assessments = evaluateCarePlan(carloItems, constraints);
 
-  for (const item of carloItems) {
-    const match = assessments.find((a) => a.carePlanItemId === item.id);
-    assert.equal(match?.originalInstruction, item.originalInstruction);
+  for (const items of [carloItems, rosaItems]) {
+    const assessments = evaluateCarePlan(items, constraints);
+    for (const item of items) {
+      const match = assessments.find((a) => a.carePlanItemId === item.id);
+      assert.equal(match?.originalInstruction, item.originalInstruction);
+    }
   }
 
+  const carloAssessments = evaluateCarePlan(carloItems, constraints);
   const cardEn = generateOfflineDoctorCard({
-    patientLabel: 'Carlo (Fictional Demo)',
+    patientLabel: carloPreset.carePlan.patientLabel,
     tone: 'en',
-    assessments,
+    assessments: carloAssessments,
     constraints,
   });
   const cardTl = generateOfflineDoctorCard({
-    patientLabel: 'Carlo (Fictional Demo)',
+    patientLabel: carloPreset.carePlan.patientLabel,
     tone: 'tl',
-    assessments,
+    assessments: carloAssessments,
     constraints,
   });
 
@@ -337,4 +297,35 @@ runSuite('6. Clinical safety & verbatim instruction preservation', () => {
   assert.ok(cardTl.includes('Hindi po ako magbabago o hihinto ng gamot'));
 });
 
-console.log('\nAll 6 KayaKo feasibilityEngine test suites passed.');
+runSuite('7. Real red-flag detection (EN, Taglish, and safe routine text)', () => {
+  const enAlert = detectRedFlags('Severe chest pain and shortness of breath since morning.');
+  assert.equal(enAlert.redFlagDetected, true);
+  assert.ok(enAlert.redFlagMatchedTerms.includes('chest pain'));
+  assert.ok(enAlert.redFlagMatchedTerms.includes('shortness of breath'));
+
+  const tlAlert = detectRedFlags('Biglang nahimatay at hirap huminga kanina.');
+  assert.equal(tlAlert.redFlagDetected, true);
+  assert.ok(tlAlert.redFlagMatchedTerms.includes('nahimatay'));
+  assert.ok(tlAlert.redFlagMatchedTerms.includes('hirap huminga'));
+
+  const safeText = detectRedFlags('Metformin 500mg 3x/day with meals.');
+  assert.equal(safeText.redFlagDetected, false);
+  assert.equal(safeText.redFlagMatchedTerms.length, 0);
+});
+
+runSuite('8. Real metadata & bilingual dictionary integrity', () => {
+  assert.equal(FRICTION_CHIPS.length, 13);
+  assert.equal(WEEKLY_BUDGET_OPTIONS.length, 5);
+  assert.equal(CLINICIAN_ACTION_CHIPS.length, 7);
+
+  const enDict = getDictionary('en');
+  const tlDict = getDictionary('tl');
+
+  assert.ok(enDict.app.brandName.trim().length > 0);
+  assert.ok(tlDict.app.brandName.trim().length > 0);
+  assert.ok(enDict.app.clinicalSafetyNotice.trim().length > 0);
+  assert.ok(tlDict.app.clinicalSafetyNotice.trim().length > 0);
+  assert.equal(enDict.app.brandName, tlDict.app.brandName);
+});
+
+console.log('\nAll 8 KayaKo Phase 1C verification test suites passed.');

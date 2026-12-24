@@ -1,4 +1,6 @@
-import type { Locale } from '@/types/kayako';
+import type { Locale } from '../types/kayako';
+import { en } from './en';
+import { tl } from './tl';
 
 export const DEFAULT_LOCALE: Locale = 'en';
 export const SUPPORTED_LOCALES: readonly Locale[] = ['en', 'tl'] as const;
@@ -120,13 +122,21 @@ export interface KayaKoDictionary {
 
 export type DictionaryRegistry = Record<Locale, KayaKoDictionary>;
 
+export const DICTIONARIES: DictionaryRegistry = { en, tl };
+
 /**
  * Selects the dictionary for the requested locale from a provided registry.
- * In Phase 1B, en.ts and tl.ts will be wired into a default getDictionary(locale) helper.
  */
 export function selectDictionary(
   locale: Locale,
   dictionaries: DictionaryRegistry
 ): KayaKoDictionary {
   return dictionaries[locale] ?? dictionaries[DEFAULT_LOCALE];
+}
+
+/**
+ * Returns the complete KayaKo UI dictionary for the requested locale ('en' or 'tl').
+ */
+export function getDictionary(locale: Locale): KayaKoDictionary {
+  return selectDictionary(locale, DICTIONARIES);
 }
