@@ -89,7 +89,7 @@ export const PERSONA_PRESETS: PersonaPreset[] = [
     carePlan: {
       id: 'plan_carlo',
       source: 'persona_carlo',
-      patientLabel: 'Carlo (Fictional Demo)',
+      patientLabel: 'Carlo',
       diagnosisSummary: 'Post-consult outpatient plan for newly monitored blood sugar & mild reflux.',
       items: carloItems,
       redFlagDetected: false,
@@ -107,7 +107,7 @@ export const PERSONA_PRESETS: PersonaPreset[] = [
     carePlan: {
       id: 'plan_rosa',
       source: 'persona_rosa',
-      patientLabel: 'Nanay Rosa (Fictional Demo)',
+      patientLabel: 'Nanay Rosa',
       diagnosisSummary: 'Post-consult diabetes and infection follow-up plan.',
       items: rosaItems,
       redFlagDetected: false,

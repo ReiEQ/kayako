@@ -84,7 +84,7 @@ Any AI agent (Antigravity, Cursor, Gemini, ChatGPT, Claude, etc.) assisting Raye
 8. **Built-in Safety Guardrails:**
    - Persistent clinical boundary notice (*"Do not stop or change medications without your doctor’s approval"*).
    - **Red-Flag Emergency Safeguard Banner** if pasted text/notes mention emergency symptoms.
-   - Subtle `"Fictional Demo Data — Do Not Enter Real Patient Info"` badge.
+   - Clean top safety notice (*"Clinician-Assist Tool • Does not alter medical advice"*).
 
 ### Strictly OUT of Scope (Do NOT Build)
 - ❌ No 24-hour visual timeline / calendar grid UI *(Lean Core keeps mobile UX crisp)*
@@ -444,9 +444,9 @@ Optionally spots nuanced edge-case conflicts from custom free-text instructions 
 - **Persistent Chrome (`AppHeader`):**
   - Left: **KayaKo** logo + tagline
   - Right: **`EN | Taglish`** toggle + **`[Patient View | Doctor View]`** segmented pill (with a subtle badge dot on Doctor View when a new patient brief arrives!)
-  - Slim top ribbon: *"Fictional Demo Data Only • Clinician-Assist Tool (Does not alter medical advice)"*
+  - Slim top ribbon: *"Clinician-Assist Tool • Does not alter medical advice"*
 - **Step Flow:**
-  - **Step 1 (Care Plan):** Persona selector cards (`Carlo`, `Nanay Rosa`) | `Paste Text` | `Upload Digital e-Rx` (+ `Try Sample Fictional e-Rx Image`) → editable extracted item list → `Continue to Step 2`.
+  - **Step 1 (Care Plan):** Persona selector cards (`Carlo`, `Nanay Rosa`) | `Paste Text` | `Upload Digital e-Rx` (+ `Try Sample e-Rx Image`) → editable extracted item list → `Continue to Step 2`.
   - **Step 2 (Your Daily Life):** 4 cleanly grouped Friction Chip sections (Work/Schedule, **Action-Specific Budget Levers**, Travel/Access, Home/Caregiving) + collapsible/optional **Shift Hours** + **Weekly Comfort-Spend Range** (default `Prefer not to share`) + optional 1-line note → `Check Plan Feasibility`.
   - **Step 3 (Feasibility Map & Doctor Card — *Lean Core*):** Summary pills → Per-item Conflict Cards (with verbatim instruction, transparent `Rule Check` / `AI Consideration` tag, and **`Include in Doctor Note`** checkbox) → **Editable Doctor Discussion Card** (`Polite Taglish` / `English` toggle, live privacy badge showing how many items are shared vs. kept private, **`Copy for Messenger / SMS`**, **`Send to Doctor View`**) → Closed-loop **Clinician Reply Banner** when doctor responds.
   - **Doctor View (`30-Second Clinician Brief`):** `"Patient-Approved Share Only"` banner → Patient summary & surfaced **Doctor Levers** → Item-by-item table (Original Instruction ↔ Patient Barrier ↔ Patient Question) → **Quick Clinician Reply Builder** (7 clinician-controlled action chips + short editable doctor note + **`Send Clinician-Approved Reply`**).

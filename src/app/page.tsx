@@ -2,7 +2,7 @@ export default function Home() {
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900">
       <div className="bg-[#0F766E] px-4 py-2 text-center text-xs font-medium text-white">
-        Fictional Demo Data Only • Clinician-Assist Tool (Does not alter medical advice)
+        Clinician-Assist Tool • Does not alter medical advice
       </div>
 
       <main className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-5 py-12">
@@ -53,7 +53,7 @@ export default function Home() {
         </section>
 
         <footer className="text-xs text-slate-500">
-          Built by Raye &amp; Marco (UPLB BSCS) • 100% fictional demo data • Strictly clinician-assist
+          Built by Raye &amp; Marco (UPLB BSCS) • Strictly clinician-assist
         </footer>
       </main>
     </div>
