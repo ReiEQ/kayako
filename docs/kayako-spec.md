@@ -11,7 +11,7 @@
 Any AI agent (Antigravity, Cursor, Gemini, ChatGPT, Claude, etc.) assisting Raye or Marco **MUST** obey these rules:
 
 1. **Target Organization Distinction:** We are building for **E-Konsulta Medical Clinic** (`ekonsultaclinic.ph`, a private Philippine online clinic). **Do NOT confuse** this with government **PhilHealth eKonsulta** (a separate government local-server system).
-2. **100% Fictional / Synthetic Data Only:** Never store, prompt, test, or hardcode real patient names, real prescriptions, or real health records anywhere in the repo, UI, screenshots, or API tests.
+2. **100% Fictional / Synthetic Data Only (Internal Rule — Keep Out of UI Copy):** Never store, prompt, test, or hardcode real patient names, real prescriptions, or real health records anywhere in the repo, UI, screenshots, or API tests. However, **avoid using `"Fictional"`, `"Fictional Demo"`, `"Synthetic"`, or similar meta-labels in visible UI text, buttons, badges, or placeholders** so the app reads like a real, polished healthcare product.
 3. **Strict Clinical Safety Boundary (Clinician-Assist Only):**
    - KayaKo **NEVER** diagnoses, prescribes, recommends specific substitute drug names/dosages, or tells a patient to skip, delay, or reschedule a medication or lab on their own.
    - KayaKo **ONLY** surfaces practical real-life conflicts against a doctor-approved care plan and drafts polite, editable questions/levers for the **clinician to review and approve**.
