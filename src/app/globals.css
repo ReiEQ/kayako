@@ -1,26 +1,66 @@
 @import "tailwindcss";
 
+/* R2 mobile palette. Shared by the patient and clinician views. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: light;
+  --background: #f8fafc;
+  --foreground: #0f172a;
+  --kayako-primary: #0f766e;
+  --kayako-primary-hover: #115e59;
+  --kayako-surface: #ffffff;
+  --kayako-border: #e2e8f0;
+  --kayako-muted: #475569;
+  --kayako-teal-soft: #f0fdfa;
+  --kayako-teal-border: #99f6e4;
+  --kayako-fits: #15803d;
+  --kayako-fits-soft: #f0fdf4;
+  --kayako-fits-border: #bbf7d0;
+  --kayako-schedule: #b45309;
+  --kayako-schedule-soft: #fffbeb;
+  --kayako-schedule-border: #fde68a;
+  --kayako-cost: #be123c;
+  --kayako-cost-soft: #fff1f2;
+  --kayako-cost-border: #fecdd3;
+  --kayako-red-flag: #dc2626;
+  --kayako-radius-card: 12px;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --color-kayako-primary: var(--kayako-primary);
+  --color-kayako-primary-hover: var(--kayako-primary-hover);
+  --color-kayako-surface: var(--kayako-surface);
+  --color-kayako-border: var(--kayako-border);
+  --color-kayako-muted: var(--kayako-muted);
+  --color-kayako-teal-soft: var(--kayako-teal-soft);
+  --color-kayako-teal-border: var(--kayako-teal-border);
+  --color-kayako-fits: var(--kayako-fits);
+  --color-kayako-fits-soft: var(--kayako-fits-soft);
+  --color-kayako-fits-border: var(--kayako-fits-border);
+  --color-kayako-schedule: var(--kayako-schedule);
+  --color-kayako-schedule-soft: var(--kayako-schedule-soft);
+  --color-kayako-schedule-border: var(--kayako-schedule-border);
+  --color-kayako-cost: var(--kayako-cost);
+  --color-kayako-cost-soft: var(--kayako-cost-soft);
+  --color-kayako-cost-border: var(--kayako-cost-border);
+  --color-kayako-red-flag: var(--kayako-red-flag);
+  --radius-kayako-card: var(--kayako-radius-card);
+  --font-sans: var(--font-kayako-sans), Inter, Arial, sans-serif;
+  --font-mono: var(--font-geist-mono), monospace;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans);
+}
+
+button:not(:disabled) {
+  cursor: pointer;
+}
+
+:where(button, a, input, textarea, select):focus-visible {
+  outline: 2px solid var(--kayako-primary);
+  outline-offset: 3px;
 }
