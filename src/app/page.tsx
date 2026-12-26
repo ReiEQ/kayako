@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import AppHeader from '@/components/AppHeader';
+import { ClinicianReplyCard } from '@/components/ClinicianReplyCard';
+import DoctorView from '@/components/DoctorView';
 import RedFlagBanner from '@/components/RedFlagBanner';
 import Step1CarePlan from '@/components/Step1CarePlan';
 import Step2DailyLife from '@/components/Step2DailyLife';
@@ -25,6 +27,7 @@ import type {
   CarePlan,
   CarePlanItem,
   CarePlanItemCategory,
+  ClinicianReply,
   ConflictAssessment,
   DoctorBrief,
   KayaKoSessionState,
@@ -318,8 +321,16 @@ export default function Home() {
     setSession((prev) => ({
       ...prev,
       sentBrief: brief,
+      clinicianReply: null,
     }));
     setHasUnreadBrief(true);
+  };
+
+  const handleClinicianReply = (reply: ClinicianReply) => {
+    setSession((prev) => ({
+      ...prev,
+      clinicianReply: reply,
+    }));
   };
 
   const handleReset = () => {
@@ -406,137 +417,32 @@ export default function Home() {
                 onSendToDoctor={handleSendToDoctor}
                 onBack={() => handleStepSelect(2)}
                 onReset={handleReset}
+                clinicianReplySlot={
+                  session.clinicianReply ? (
+                    <ClinicianReplyCard
+                      locale={session.locale}
+                      dictionary={dictionary}
+                      reply={session.clinicianReply}
+                    />
+                  ) : undefined
+                }
               />
             )}
           </>
-        ) : !session.sentBrief ? (
-          <section className="rounded-2xl border border-dashed border-[#CBD5E1] bg-white px-6 py-12 text-center shadow-xs">
-            <h1 className="text-lg font-bold text-[#0F172A]">
-              {dictionary.doctorView.emptyStateTitle}
-            </h1>
-            <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-[#475569]">
-              {dictionary.doctorView.emptyStateBody}
-            </p>
-            <button
-              type="button"
-              onClick={() => handleViewChange('patient')}
-              className="mt-5 inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[#0F766E] bg-white px-5 text-sm font-semibold text-[#0F766E] transition-colors hover:bg-[#F0FDFA]"
-            >
-              {session.locale === 'tl' ? '← Bumalik sa Patient View' : '← Go to Patient View'}
-            </button>
-          </section>
         ) : (
-          <section className="space-y-4">
-            <div className="space-y-1">
-              <h1 className="text-2xl font-bold tracking-tight text-[#0F172A]">
-                {dictionary.doctorView.heading}
-              </h1>
-              <p className="text-sm text-[#475569]">
-                {dictionary.doctorView.patientApprovedBanner} ·{' '}
-                {session.sentBrief.sharedConflicts.length}{' '}
-                {session.sentBrief.sharedConflicts.length === 1 ? 'barrier' : 'barriers'} shared
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-[#99F6E4] bg-[#F0FDFA] p-4 text-sm text-[#0F766E]">
-              <p className="font-bold">{dictionary.doctorView.patientApprovedBanner}</p>
-              <p className="mt-1 text-xs leading-5">
-                {session.locale === 'tl'
-                  ? 'Ang mga barrier lang na pinili ng pasyente ang makikita dito. Hindi lumalabas ang mga naka-keep private.'
-                  : 'Only barriers explicitly approved by the patient appear here. Unchecked private items and hidden budgets never reach Doctor View.'}
-              </p>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-2 rounded-2xl border border-[#E2E8F0] bg-white p-4 shadow-xs">
-                <h2 className="text-sm font-bold text-[#0F172A]">
-                  {session.sentBrief.patientLabel}
-                </h2>
-                <div className="flex flex-wrap gap-1.5 text-xs">
-                  {session.sentBrief.sharedShiftHours && (
-                    <span className="rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 font-medium text-[#334155]">
-                      {dictionary.doctorView.shiftLabel}: {session.sentBrief.sharedShiftHours}
-                    </span>
-                  )}
-                  <span className="rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 font-medium text-[#475569]">
-                    {dictionary.doctorView.budgetLabel}:{' '}
-                    {session.sentBrief.sharedBudgetRangeLabel ??
-                      (session.locale === 'tl' ? 'Hindi ibinahagi' : 'Not shared')}
-                  </span>
-                </div>
-              </div>
-
-              <div className="space-y-2 rounded-2xl border border-[#E2E8F0] bg-white p-4 shadow-xs">
-                <h2 className="text-sm font-bold text-[#0F172A]">
-                  {dictionary.doctorView.surfacedLeversHeading}
-                </h2>
-                {session.sentBrief.surfacedDoctorLevers.length === 0 ? (
-                  <p className="text-xs text-[#475569]">
-                    {session.locale === 'tl' ? 'Walang napiling lever.' : 'No levers surfaced.'}
-                  </p>
-                ) : (
-                  <div className="flex flex-wrap gap-1.5">
-                    {session.sentBrief.surfacedDoctorLevers.map((lever) => (
-                      <span
-                        key={lever}
-                        className="rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-1 text-xs font-semibold text-[#B45309]"
-                      >
-                        {lever}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {session.sentBrief.sharedConflicts.length > 0 && (
-              <div className="rounded-2xl border border-[#E2E8F0] bg-white shadow-xs">
-                <div className="border-b border-[#E2E8F0] px-4 py-3">
-                  <h2 className="text-sm font-bold text-[#0F172A]">
-                    {dictionary.doctorView.itemsTableHeading} (
-                    {session.sentBrief.sharedConflicts.length})
-                  </h2>
-                </div>
-                <ul className="divide-y divide-[#E2E8F0]">
-                  {session.sentBrief.sharedConflicts.map((conflict) => (
-                    <li key={conflict.id} className="space-y-1.5 px-4 py-3">
-                      <p className="text-sm font-bold text-[#0F172A]">{conflict.itemName}</p>
-                      <p className="text-xs font-semibold text-[#0F766E]">
-                        {session.sentBrief?.cardTone === 'tl'
-                          ? conflict.draftQuestionTl ?? conflict.reasonTl
-                          : conflict.draftQuestionEn ?? conflict.reasonEn}
-                      </p>
-                      <p className="text-xs text-[#475569]">
-                        {conflict.originalInstruction}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            <div className="space-y-2 rounded-2xl border border-[#CBD5E1] bg-white p-4 shadow-xs">
-              <h2 className="text-sm font-bold text-[#0F172A]">
-                {session.locale === 'tl' ? 'Mensahe ng Pasyente' : 'Patient’s Approved Message'}
-              </h2>
-              <p className="whitespace-pre-line rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-sm leading-6 text-[#1E293B]">
-                {session.sentBrief.patientMessageText}
-              </p>
-              <p className="text-xs text-[#475569]">
-                {session.locale === 'tl'
-                  ? 'Paparating ang Quick Clinician Reply Builder sa Phase 3A.'
-                  : 'Full Quick Clinician Reply Builder & Calendar export connect in Phase 3A.'}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => handleViewChange('patient')}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[#CBD5E1] bg-white px-4 text-sm font-semibold text-[#334155] transition-colors hover:bg-slate-50"
-            >
-              {session.locale === 'tl' ? '← Bumalik sa Patient View' : '← Back to Patient View'}
-            </button>
-          </section>
+          <DoctorView
+            locale={session.locale}
+            dictionary={dictionary}
+            sentBrief={session.sentBrief}
+            onSendReply={handleClinicianReply}
+            onBackToPatient={() =>
+              setSession((prev) => ({
+                ...prev,
+                activeView: 'patient',
+                currentStep: prev.assessments.length > 0 ? 3 : prev.currentStep,
+              }))
+            }
+          />
         )}
       </main>
     </div>
