@@ -15,6 +15,10 @@ import {
   evaluateCarePlan,
   generateOfflineDoctorCard,
 } from '@/lib/feasibilityEngine';
+import type {
+  ExtractCarePlanResponse,
+  SupportedImageMimeType,
+} from '@/lib/gemini';
 import {
   clearSessionState,
   createDefaultConstraints,
@@ -100,6 +104,27 @@ function parsePastedCarePlan(rawText: string): CarePlanItem[] {
   });
 }
 
+const ALLOWED_IMAGE_TYPES: readonly SupportedImageMimeType[] = [
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+] as const;
+
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const commaIndex = result.indexOf(',');
+      resolve(commaIndex >= 0 ? result.slice(commaIndex + 1) : result);
+    };
+    reader.onerror = () => reject(new Error('Failed to read image file.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
 function buildSampleErxPlan(): CarePlan {
   const items: CarePlanItem[] = [
     {
@@ -146,6 +171,7 @@ export default function Home() {
   );
   const [isHydrated, setIsHydrated] = useState(false);
   const [hasUnreadBrief, setHasUnreadBrief] = useState(false);
+  const [isExtracting, setIsExtracting] = useState(false);
   const [extractionWarning, setExtractionWarning] = useState<string | null>(null);
   const [usedFallback, setUsedFallback] = useState(false);
 
@@ -217,59 +243,231 @@ export default function Home() {
     }));
   };
 
-  const handleExtractText = (rawText: string) => {
-    const flags = detectRedFlags(rawText);
-    const items = parsePastedCarePlan(rawText);
+  const handleExtractText = async (rawText: string) => {
+    setIsExtracting(true);
+    setExtractionWarning(null);
+    setUsedFallback(false);
 
-    if (items.length === 0) {
+    try {
+      const response = await fetch('/api/extract', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'text', text: rawText }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Extract request failed with ${response.status}`);
+      }
+
+      const data = (await response.json()) as ExtractCarePlanResponse;
+      setUsedFallback(Boolean(data.usedFallback));
+
+      if (data.items.length === 0) {
+        setExtractionWarning(
+          session.locale === 'tl'
+            ? 'Walang nabasang malinaw na tagubilin. Subukang ihiwalay sa bawat linya o magdagdag ng item.'
+            : 'No clear instructions were found. Try putting each instruction on its own line or adding an item manually.'
+        );
+        return;
+      }
+
+      setSession((prev) => ({
+        ...prev,
+        carePlan: {
+          id: `plan_paste_${Date.now()}`,
+          source: 'pasted_text',
+          patientLabel: 'Patient',
+          rawInputText: rawText,
+          items: data.items,
+          redFlagDetected: Boolean(data.redFlagDetected),
+          redFlagMatchedTerms: data.redFlagMatchedTerms ?? [],
+        },
+        assessments: [],
+        editedDoctorCardText: '',
+        sentBrief: null,
+        clinicianReply: null,
+      }));
+    } catch {
+      const flags = detectRedFlags(rawText);
+      const items = parsePastedCarePlan(rawText);
+
+      if (items.length === 0) {
+        setExtractionWarning(
+          session.locale === 'tl'
+            ? 'Walang nabasang malinaw na tagubilin. Subukang ihiwalay sa bawat linya o magdagdag ng item.'
+            : 'No clear instructions were found. Try putting each instruction on its own line or adding an item manually.'
+        );
+        return;
+      }
+
+      setUsedFallback(true);
+      setSession((prev) => ({
+        ...prev,
+        carePlan: {
+          id: `plan_paste_${Date.now()}`,
+          source: 'pasted_text',
+          patientLabel: 'Patient',
+          rawInputText: rawText,
+          items,
+          redFlagDetected: flags.redFlagDetected,
+          redFlagMatchedTerms: flags.redFlagMatchedTerms,
+        },
+        assessments: [],
+        editedDoctorCardText: '',
+        sentBrief: null,
+        clinicianReply: null,
+      }));
+    } finally {
+      setIsExtracting(false);
+    }
+  };
+
+  const handleExtractImage = async (file: File) => {
+    if (!ALLOWED_IMAGE_TYPES.includes(file.type as SupportedImageMimeType)) {
+      setUsedFallback(false);
       setExtractionWarning(
         session.locale === 'tl'
-          ? 'Walang nabasang malinaw na tagubilin. Subukang ihiwalay sa bawat linya o magdagdag ng item.'
-          : 'No clear instructions were found. Try putting each instruction on its own line or adding an item manually.'
+          ? 'Gumamit ng PNG, JPEG, o WebP na larawan lamang.'
+          : 'Please upload a PNG, JPEG, or WebP image.'
       );
       return;
     }
 
-    setExtractionWarning(null);
-    setUsedFallback(true);
-    setSession((prev) => ({
-      ...prev,
-      carePlan: {
-        id: `plan_paste_${Date.now()}`,
-        source: 'pasted_text',
-        patientLabel: 'Patient',
-        rawInputText: rawText,
-        items,
-        redFlagDetected: flags.redFlagDetected,
-        redFlagMatchedTerms: flags.redFlagMatchedTerms,
-      },
-      assessments: [],
-      editedDoctorCardText: '',
-      sentBrief: null,
-      clinicianReply: null,
-    }));
-  };
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setUsedFallback(false);
+      setExtractionWarning(
+        session.locale === 'tl'
+          ? 'Masyadong malaki ang larawan (max 4 MB). Gumamit ng mas maliit na file.'
+          : 'Image is too large (max 4 MB). Please choose a smaller file.'
+      );
+      return;
+    }
 
-  const handleExtractImage = () => {
-    setUsedFallback(false);
-    setExtractionWarning(
-      session.locale === 'tl'
-        ? 'Ikokonekta ang image reading sa Gemini Vision sa Phase 4. Gamitin muna ang Paste Text o Sample e-Rx.'
-        : 'Image extraction connects to Gemini Vision in Phase 4 — use Paste Text or Sample e-Rx for now.'
-    );
-  };
-
-  const handleTrySampleErx = () => {
+    setIsExtracting(true);
     setExtractionWarning(null);
     setUsedFallback(false);
-    setSession((prev) => ({
-      ...prev,
-      carePlan: buildSampleErxPlan(),
-      assessments: [],
-      editedDoctorCardText: '',
-      sentBrief: null,
-      clinicianReply: null,
-    }));
+
+    try {
+      const imageBase64 = await blobToBase64(file);
+      const response = await fetch('/api/extract', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'image',
+          imageBase64,
+          imageMimeType: file.type as SupportedImageMimeType,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Image extract failed with ${response.status}`);
+      }
+
+      const data = (await response.json()) as ExtractCarePlanResponse;
+      setUsedFallback(Boolean(data.usedFallback));
+
+      if (data.unreadableWarning || data.items.length === 0) {
+        setExtractionWarning(
+          data.usedFallback
+            ? session.locale === 'tl'
+              ? 'Hindi available ang image reading ngayon. I-paste na lang ang text o subukan ang Sample e-Rx.'
+              : 'Image extraction is currently unavailable. Please paste the text or try the Sample e-Rx.'
+            : dictionary.step1.unreadableWarning
+        );
+        return;
+      }
+
+      setSession((prev) => ({
+        ...prev,
+        carePlan: {
+          id: `plan_erx_${Date.now()}`,
+          source: 'erx_image',
+          patientLabel: 'Digital e-Rx',
+          diagnosisSummary: file.name,
+          items: data.items,
+          redFlagDetected: Boolean(data.redFlagDetected),
+          redFlagMatchedTerms: data.redFlagMatchedTerms ?? [],
+        },
+        assessments: [],
+        editedDoctorCardText: '',
+        sentBrief: null,
+        clinicianReply: null,
+      }));
+    } catch {
+      setUsedFallback(true);
+      setExtractionWarning(
+        session.locale === 'tl'
+          ? 'Hindi mabasa ang larawan sa ngayon. Subukan ang Paste Text o Sample e-Rx.'
+          : 'Could not process the image right now. Please try Paste Text or the Sample e-Rx.'
+      );
+    } finally {
+      setIsExtracting(false);
+    }
+  };
+
+  const handleTrySampleErx = async () => {
+    setIsExtracting(true);
+    setExtractionWarning(null);
+    setUsedFallback(false);
+
+    try {
+      const imageRes = await fetch('/samples/fictional-erx-sample.png');
+      if (!imageRes.ok) {
+        throw new Error('Could not load sample e-Rx image.');
+      }
+
+      const blob = await imageRes.blob();
+      const imageBase64 = await blobToBase64(blob);
+      const response = await fetch('/api/extract', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'image',
+          imageBase64,
+          imageMimeType: 'image/png',
+          isSampleErx: true,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Sample e-Rx extract failed with ${response.status}`);
+      }
+
+      const data = (await response.json()) as ExtractCarePlanResponse;
+      if (data.items.length === 0) {
+        throw new Error('Sample e-Rx extraction returned no items.');
+      }
+
+      setUsedFallback(Boolean(data.usedFallback));
+      setSession((prev) => ({
+        ...prev,
+        carePlan: {
+          id: 'plan_sample_erx',
+          source: 'sample_erx',
+          patientLabel: 'Sample Patient',
+          diagnosisSummary: 'Printed digital care plan sample',
+          items: data.items,
+          redFlagDetected: Boolean(data.redFlagDetected),
+          redFlagMatchedTerms: data.redFlagMatchedTerms ?? [],
+        },
+        assessments: [],
+        editedDoctorCardText: '',
+        sentBrief: null,
+        clinicianReply: null,
+      }));
+    } catch {
+      setUsedFallback(true);
+      setSession((prev) => ({
+        ...prev,
+        carePlan: buildSampleErxPlan(),
+        assessments: [],
+        editedDoctorCardText: '',
+        sentBrief: null,
+        clinicianReply: null,
+      }));
+    } finally {
+      setIsExtracting(false);
+    }
   };
 
   const handleUpdateItems = (items: CarePlanItem[]) => {
@@ -375,6 +573,7 @@ export default function Home() {
                 locale={session.locale}
                 dictionary={dictionary}
                 carePlan={session.carePlan}
+                isExtracting={isExtracting}
                 extractionWarning={extractionWarning}
                 usedFallback={usedFallback}
                 onSelectPersona={handleSelectPersona}
