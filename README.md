@@ -27,7 +27,7 @@ Patient and Doctor View simulate the care loop in one browser; they are not conn
 | --- | --- |
 | Next.js App Router, React, TypeScript, Tailwind CSS | Mobile-first patient and doctor flows, EN/FIL-Taglish UI, accessibility and responsive layout |
 | Deterministic TypeScript rules (`src/lib/feasibilityEngine.ts`) | Transparent, repeatable feasibility classification using the confirmed plan and practical constraints; does not depend on AI |
-| Gemini extraction (`POST /api/extract`) | Structured JSON extraction from pasted text or printed/digital e-Rx images using the server-side Google Gen AI SDK |
+| Gemini extraction (`POST /api/extract`) | Structured JSON extraction using the server-side Google Gen AI SDK; pasted text defaults to Gemini 3.5 Flash-Lite, while printed/digital e-Rx images retain the existing Vision model (default Gemini Helium) |
 | Gemini draft polish (`POST /api/draft-card`) | On explicit request, Gemini selects a contextual bilingual composition plan for every approved barrier using request-local IDs; the API renders vetted nonclinical explanations, openings, transitions and gratitude while preserving the original questions, context and approval closing, with at most two grounded practical considerations, initially private |
 | Offline fallback | Preserves deterministic results and editable bilingual templates when Gemini is unavailable, times out or produces invalid output. Text extraction has a basic text-split fallback; the bundled sample image has a matching preset. Other images require a successful vision call or manual text entry. |
 | Browser localStorage (`kayako_session_v1`) | Persists the same-browser prototype session and simulates the patient/doctor exchange; Reset Demo clears it |
@@ -63,7 +63,8 @@ For Gemini extraction and polish, obtain your own key from [Google AI Studio](ht
 
 ```dotenv
 GEMINI_API_KEY=
-# Optional extraction / Vision: GEMINI_MODEL=gemini-helium
+# Optional image extraction / Vision: GEMINI_MODEL=gemini-helium
+# Optional pasted-text extraction: GEMINI_TEXT_MODEL=gemini-3.5-flash-lite
 # Optional AI Polish: GEMINI_POLISH_MODEL=gemini-3.5-flash-lite
 ```
 

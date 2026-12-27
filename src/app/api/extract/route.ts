@@ -304,6 +304,8 @@ export async function POST(request: Request) {
     }
 
     const aiResult = await generateStructuredJson<RawGeminiExtractPayload>({
+      // Pasted text has its own model; the image branch still uses GEMINI_MODEL.
+      model: process.env.GEMINI_TEXT_MODEL?.trim() || 'gemini-3.5-flash-lite',
       systemInstruction: SYSTEM_INSTRUCTION,
       schema: EXTRACT_CARE_PLAN_SCHEMA,
       input: [
