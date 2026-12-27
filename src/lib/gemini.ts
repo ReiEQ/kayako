@@ -234,6 +234,9 @@ export async function generateStructuredJson<T>(
         system_instruction: options.systemInstruction,
         store: false,
         input: options.input,
+        generation_config: {
+          thinking_level: 'minimal',
+        },
         response_format: {
           type: 'text',
           mime_type: 'application/json',

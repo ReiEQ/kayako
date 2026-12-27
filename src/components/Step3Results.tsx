@@ -273,7 +273,7 @@ export default function Step3Results({
     const fallbackMessage = tl
       ? 'Hindi available ang AI ngayon. Maaari mo pa ring i-edit at ibahagi ang kasalukuyang draft.'
       : 'AI is unavailable right now. You can still edit and share your current draft.';
-    const timer = setTimeout(() => controller.abort(), 15000);
+    const timer = setTimeout(() => controller.abort(), 28000);
     try {
       const res = await fetch('/api/draft-card', {
         method: 'POST',
