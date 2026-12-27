@@ -1,8 +1,9 @@
 'use client';
 
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { detectRedFlags } from '@/data/redFlags';
 import type { KayaKoDictionary } from '@/i18n';
+import type { DraftDoctorCardResponse } from '@/lib/gemini';
 import { buildDoctorBrief, generateOfflineDoctorCard } from '@/lib/feasibilityEngine';
 import type {
   CarePlan,
@@ -109,7 +110,7 @@ function ConflictCard({
             type="button"
             role="switch"
             aria-checked={assessment.includeInDoctorNote}
-            aria-label={`${dictionary.step3.includeInDoctorNote}: ${assessment.itemName}`}
+            aria-label={`${dictionary.step3.includeInDoctorNote}: ${assessment.itemName}${assessment.source === 'ai_consideration' ? ' (AI)' : ''}`}
             onClick={onToggle}
             className={`${pillClass} min-h-9 transition-colors ${
               privateCard
@@ -147,17 +148,22 @@ export default function Step3Results({
   const messageRef = useRef<HTMLTextAreaElement>(null);
   const [edited, setEdited] = useState<{ key: string; text: string } | null>(null);
   const [feedback, setFeedback] = useState<{ key: string; text: string } | null>(null);
+  const [polished, setPolished] = useState<{ key: string; en: string; tl: string } | null>(null);
+  const [pendingKey, setPendingKey] = useState<string | null>(null);
+  const requestRef = useRef<{ key: string; controller: AbortController } | null>(null);
 
+  const ruleAssessments = assessments.filter((item) => item.source !== 'ai_consideration');
+  const aiAssessments = assessments.filter((item) => item.source === 'ai_consideration');
   const counts = {
-    fits: assessments.filter((item) => item.severity === 'fits').length,
-    schedule_clash: assessments.filter((item) => item.severity === 'schedule_clash').length,
-    cost_access_barrier: assessments.filter((item) => item.severity === 'cost_access_barrier').length,
+    fits: ruleAssessments.filter((item) => item.severity === 'fits').length,
+    schedule_clash: ruleAssessments.filter((item) => item.severity === 'schedule_clash').length,
+    cost_access_barrier: ruleAssessments.filter((item) => item.severity === 'cost_access_barrier').length,
   };
   const conflicts = assessments.filter((item) => item.severity !== 'fits');
   const shared = conflicts.filter((item) => item.includeInDoctorNote);
   const privateItems = conflicts.filter((item) => !item.includeInDoctorNote);
   const privateContext = [
-    ...privateItems.map((item) => item.itemName),
+    ...privateItems.map((item) => item.itemName + (item.source === 'ai_consideration' ? ' (AI)' : '')),
     ...(constraints.shiftHours.enabled && !constraints.includeShiftHoursInNote
       ? [tl ? 'oras ng shift' : 'shift hours'] : []),
     ...(constraints.weeklyBudgetRange !== 'prefer_not_to_share' && !constraints.includeBudgetRangeInNote
@@ -165,7 +171,31 @@ export default function Step3Results({
   ];
 
   // A draft is valid only for the exact consent, tone and input state that produced it.
-  const draftKey = JSON.stringify([carePlan.id, carePlan.patientLabel, cardTone, assessments, constraints]);
+  function consentKey(items: ConflictAssessment[]) {
+    return JSON.stringify([carePlan.id, carePlan.patientLabel, carePlan.items, items, constraints]);
+  }
+  const inputKey = consentKey(assessments);
+  const draftKey = JSON.stringify([inputKey, cardTone]);
+  const isPolishing = pendingKey === draftKey;
+
+  // Cancel synchronously when this screen unmounts or the input snapshot changes.
+  useLayoutEffect(() => {
+    return () => {
+      const request = requestRef.current;
+      if (request?.key === draftKey) {
+        requestRef.current = null;
+        request.controller.abort();
+      }
+    };
+  }, [draftKey]);
+
+  function cancelPolish() {
+    const request = requestRef.current;
+    requestRef.current = null;
+    request?.controller.abort();
+    setPendingKey(null);
+  }
+
   function draftFor(items: ConflictAssessment[], tone: Locale) {
     const text = generateOfflineDoctorCard({
       patientLabel: carePlan.patientLabel,
@@ -185,14 +215,17 @@ export default function Step3Results({
     return text;
   }
   const generated = draftFor(assessments, cardTone);
-  const message = edited?.key === draftKey ? edited.text : generated;
+  const message = edited?.key === draftKey ? edited.text :
+    polished?.key === inputKey ? polished[cardTone] : generated;
   const redFlags = detectRedFlags([constraints.optionalNote, message].join(' '));
   const matchedTerms = Array.from(new Set([...carePlan.redFlagMatchedTerms, ...redFlags.redFlagMatchedTerms]));
   const blocked = carePlan.redFlagDetected || redFlags.redFlagDetected || !message.trim();
   const messageFeedback = feedback?.key === draftKey ? feedback.text : '';
 
   function clearEdit(next: ConflictAssessment[], tone: Locale) {
+    cancelPolish();
     setEdited(null);
+    setPolished(null);
     setFeedback(null);
     onDoctorCardTextChange?.(draftFor(next, tone));
   }
@@ -209,12 +242,117 @@ export default function Step3Results({
 
   function changeTone(tone: Locale) {
     if (tone === cardTone) return;
-    clearEdit(assessments, tone);
+    cancelPolish();
+    setEdited(null);
+    setFeedback(null);
+    onDoctorCardTextChange?.(polished?.key === inputKey ? polished[tone] : draftFor(assessments, tone));
     onCardToneChange(tone);
+  }
+
+  async function polishWithAi() {
+    if (blocked || isPolishing || shared.length === 0) return;
+    cancelPolish();
+    const controller = new AbortController();
+    const request = { key: draftKey, controller };
+    requestRef.current = request;
+    setPendingKey(draftKey);
+    setFeedback(null);
+
+    // Reuse the same privacy filter as the final Doctor Brief. Never send the raw plan,
+    // unchecked conflicts, raw constraints, or the edited message to Gemini.
+    const brief = buildDoctorBrief({
+      patientLabel: carePlan.patientLabel, cardTone,
+      patientMessageText: '', assessments, constraints,
+    });
+    const sharedConflicts = brief.sharedConflicts.filter(c => c.includeInDoctorNote === true);
+    const allowedIds = new Set(sharedConflicts.map(c => c.carePlanItemId));
+    const carePlanItems = carePlan.items.filter(item => allowedIds.has(item.id)).map(item => ({
+      id: item.id, category: item.category, name: item.name,
+      originalInstruction: item.originalInstruction,
+    }));
+    const fallbackMessage = tl
+      ? 'Hindi available ang AI ngayon. Maaari mo pa ring i-edit at ibahagi ang kasalukuyang draft.'
+      : 'AI is unavailable right now. You can still edit and share your current draft.';
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const res = await fetch('/api/draft-card', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          locale: cardTone,
+          patientLabel: carePlan.patientLabel,
+          carePlanItems,
+          sharedConflicts: sharedConflicts.map(c => ({
+            id: c.id, carePlanItemId: c.carePlanItemId, itemName: c.itemName,
+            originalInstruction: c.originalInstruction, severity: c.severity, source: c.source,
+            reasonEn: c.reasonEn, reasonTl: c.reasonTl, draftQuestionEn: c.draftQuestionEn,
+            draftQuestionTl: c.draftQuestionTl, doctorLeverEn: c.doctorLeverEn,
+            doctorLeverTl: c.doctorLeverTl, includeInDoctorNote: true,
+          })),
+          ...(constraints.optionalNote.trim() ? { optionalNote: constraints.optionalNote.trim() } : {}),
+          ...(brief.sharedShiftHours ? { sharedShiftHours: brief.sharedShiftHours } : {}),
+          ...(brief.sharedBudgetRangeLabel ? { sharedBudgetRangeLabel: brief.sharedBudgetRangeLabel } : {}),
+        }),
+      });
+      if (!res.ok) throw new Error('Draft request failed');
+      const data = await res.json() as DraftDoctorCardResponse;
+      if (requestRef.current !== request || controller.signal.aborted) return;
+      if (!data || data.usedFallback !== false || typeof data.draftTextEn !== 'string' ||
+          typeof data.draftTextTl !== 'string' || !data.draftTextEn.trim() ||
+          !data.draftTextTl.trim() || !Array.isArray(data.aiEdgeCases) ||
+          detectRedFlags(data.draftTextEn + '\n' + data.draftTextTl).redFlagDetected) {
+        setFeedback({ key: draftKey, text: fallbackMessage });
+        return;
+      }
+
+      // New suggestions remain private; never let the server expand patient's consent.
+      const added: ConflictAssessment[] = [];
+      const existingIds = new Set(assessments.map(c => c.id));
+      for (const edge of data.aiEdgeCases.slice(0, 2)) {
+        if (aiAssessments.length + added.length >= 2) break;
+        if (!edge || edge.source !== 'ai_consideration' ||
+            (edge.severity !== 'schedule_clash' && edge.severity !== 'cost_access_barrier') ||
+            typeof edge.id !== 'string' || existingIds.has(edge.id) ||
+            !allowedIds.has(edge.carePlanItemId) ||
+            typeof edge.reasonEn !== 'string' || typeof edge.reasonTl !== 'string' ||
+            typeof edge.draftQuestionEn !== 'string' || typeof edge.draftQuestionTl !== 'string') continue;
+        const original = sharedConflicts.find(c => c.carePlanItemId === edge.carePlanItemId);
+        if (!original || edge.originalInstruction !== original.originalInstruction || edge.itemName !== original.itemName ||
+            aiAssessments.some(c => c.reasonEn === edge.reasonEn) ||
+            added.some(c => c.reasonEn === edge.reasonEn)) continue;
+        existingIds.add(edge.id);
+        added.push({
+          ...edge, originalInstruction: original.originalInstruction, itemName: original.itemName,
+          source: 'ai_consideration', includeInDoctorNote: false, matchedRuleIds: [], triggeredChips: [],
+        });
+      }
+      const next = [...assessments, ...added];
+      const nextKey = consentKey(next);
+      setEdited(null);
+      setPolished({ key: nextKey, en: data.draftTextEn, tl: data.draftTextTl });
+      if (added.length) onChangeAssessments(next);
+      onDoctorCardTextChange?.(cardTone === 'en' ? data.draftTextEn : data.draftTextTl);
+      setFeedback({
+        key: JSON.stringify([nextKey, cardTone]),
+        text: added.length
+          ? (tl ? 'Naayos ang draft. Pribado muna ang mga bagong AI consideration.' : 'Draft polished. New AI considerations are private until you choose to share them.')
+          : (tl ? 'Naayos ang draft gamit ang AI. Suriin ito bago ibahagi.' : 'Draft polished with AI. Review it before sharing.'),
+      });
+    } catch {
+      if (requestRef.current === request) setFeedback({ key: draftKey, text: fallbackMessage });
+    } finally {
+      clearTimeout(timer);
+      if (requestRef.current === request) {
+        requestRef.current = null;
+        setPendingKey(null);
+      }
+    }
   }
 
   async function copyMessage() {
     if (blocked) return;
+    cancelPolish();
     try {
       await navigator.clipboard.writeText(message);
       setFeedback({ key: draftKey, text: dictionary.step3.copiedFeedback });
@@ -231,6 +369,7 @@ export default function Step3Results({
 
   function sendMessage() {
     if (blocked) return;
+    cancelPolish();
     const brief = buildDoctorBrief({
       patientLabel: carePlan.patientLabel,
       cardTone,
@@ -250,7 +389,7 @@ export default function Step3Results({
           {tl ? 'Ano ang akma sa routine mo?' : 'What fits your routine?'}
         </h1>
         <p className="text-xs leading-relaxed text-kayako-muted sm:text-sm">
-          {carePlan.patientLabel} · {assessments.length} {tl
+          {carePlan.patientLabel} · {ruleAssessments.length} {tl
             ? 'instructions na nasuri. Praktikal na balakid lamang.'
             : 'instructions reviewed. Checks practical barriers only.'}
         </p>
@@ -280,10 +419,22 @@ export default function Step3Results({
           {conflicts.length === 0 && (
             <p className="text-xs leading-relaxed text-kayako-muted">{dictionary.step3.noConflictsMessage}</p>
           )}
-          {assessments.map((assessment) => (
+          {ruleAssessments.map((assessment) => (
             <ConflictCard key={assessment.id} assessment={assessment} locale={locale} dictionary={dictionary}
               onToggle={() => toggle(assessment.id)} />
           ))}
+          {aiAssessments.length > 0 && (
+            <section className="space-y-2" aria-label={dictionary.step3.aiConsiderationBadge}>
+              <h2 className="text-sm font-bold">{dictionary.step3.aiConsiderationBadge}</h2>
+              <p className="text-xs text-kayako-muted">
+                {tl ? 'Mga posibleng balakid lamang. Piliin kung nais mong ibahagi kay Doc.' : 'Possible practical barriers only. Choose whether to share each with your doctor.'}
+              </p>
+              {aiAssessments.map(assessment => (
+                <ConflictCard key={assessment.id} assessment={assessment} locale={locale} dictionary={dictionary}
+                  onToggle={() => toggle(assessment.id)} />
+              ))}
+            </section>
+          )}
           <section className="space-y-3 rounded-kayako-card border-2 border-kayako-primary bg-white p-3" aria-labelledby={`${messageId}-heading`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 id={`${messageId}-heading`} className="text-sm font-bold">{dictionary.step3.doctorCardHeading}</h2>
@@ -305,6 +456,7 @@ export default function Step3Results({
               id={messageId}
               value={message}
               onChange={(event) => {
+                cancelPolish();
                 const text = event.target.value;
                 setEdited({ key: draftKey, text });
                 setFeedback(null);
@@ -316,6 +468,16 @@ export default function Step3Results({
             <p className="text-xs leading-relaxed text-kayako-muted">
               {tl ? 'Suriin ang message bago ibahagi. Magre-reset ang edits kapag binago ang sharing o wika.' : 'Review your message before sharing. Changing sharing choices or language refreshes the draft.'}
             </p>
+            <div className="space-y-1.5">
+              <button type="button" onClick={polishWithAi} disabled={blocked || isPolishing || shared.length === 0}
+                aria-busy={isPolishing}
+                className="w-full min-h-11 rounded-[10px] border border-kayako-teal-border bg-kayako-teal-soft px-3 py-2 text-sm font-semibold text-kayako-primary hover:bg-teal-100 disabled:cursor-not-allowed disabled:opacity-50">
+                {isPolishing ? (tl ? 'Inaayos ang draft…' : 'Polishing draft…') : (tl ? 'Ayusin gamit ang AI' : 'Polish with AI')}
+              </button>
+              <p className="text-xs leading-relaxed text-kayako-muted">
+                {tl ? 'Aprubadong balakid at context lang ang ipapadala sa AI, kasama ang optional note na nasa draft. Maaari mo pa ring gamitin ang message habang naghihintay.' : 'Only approved barriers and context, including the optional note in your draft, are sent to AI. You can still use your message while waiting.'}
+              </p>
+            </div>
             <div className="flex flex-wrap gap-2">
               <button type="button" disabled={blocked} onClick={copyMessage}
                 className={`${actionClass} bg-white text-kayako-primary hover:bg-kayako-teal-soft`}>
@@ -331,10 +493,10 @@ export default function Step3Results({
         </>
       )}
       <footer className="flex items-center justify-between gap-2">
-        <button type="button" onClick={onBack} className="min-h-11 text-sm font-semibold text-kayako-muted hover:text-kayako-primary">
+        <button type="button" onClick={() => { cancelPolish(); onBack(); }} className="min-h-11 text-sm font-semibold text-kayako-muted hover:text-kayako-primary">
           ← {tl ? 'I-edit ang Daily Life' : 'Edit Daily Life'}
         </button>
-        <button type="button" onClick={onReset} className="min-h-11 px-1 text-sm font-medium text-kayako-muted hover:text-kayako-primary">
+        <button type="button" onClick={() => { cancelPolish(); onReset(); }} className="min-h-11 px-1 text-sm font-medium text-kayako-muted hover:text-kayako-primary">
           {tl ? 'I-reset' : 'Reset'}
         </button>
       </footer>
