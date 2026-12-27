@@ -1,0 +1,17 @@
+{
+  "name": "KayaKo — Healthcare Plan Feasibility Assistant",
+  "short_name": "KayaKo",
+  "description": "Turning \"I understand the plan\" into \"I can actually follow it.\" — Clinician-assist tool for E-Konsulta Medical Clinic.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F8FAFC",
+  "theme_color": "#0F766E",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
