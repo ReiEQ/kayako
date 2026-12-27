@@ -54,7 +54,7 @@ const SAMPLE_ERX_FALLBACK_ITEMS: CarePlanItem[] = [
     category: 'medication',
     name: 'Amoxicillin 500mg',
     originalInstruction:
-      'Take Amoxicillin 500mg capsule 3 times a day with meals for 7 full days.',
+      'Amoxicillin 500mg 3 times a day with meals for 7 days.',
     frequencyPerDay: 3,
     requiresMeals: true,
     courseType: 'short_course_antibiotic',
@@ -64,17 +64,16 @@ const SAMPLE_ERX_FALLBACK_ITEMS: CarePlanItem[] = [
     category: 'lab',
     name: 'Fasting Blood Sugar (FBS) & CBC',
     originalInstruction:
-      'Complete Fasting Blood Sugar (FBS) and CBC on a weekday morning (fast 8–10 hours).',
+      'Fasting Blood Sugar & CBC on a weekday morning.',
     requiresFasting: true,
     weekdayMorningOnly: true,
-    isBrandedOrHighCost: true,
   },
   {
     id: 'sample_erx_3',
     category: 'followup',
     name: '1-Week Clinic Follow-Up',
     originalInstruction:
-      'Return for a clinic follow-up in 1 week to review lab results and symptoms.',
+      'Return for a face-to-face follow-up in 1 week.',
     inPersonVisitRequired: true,
   },
 ];
@@ -131,7 +130,7 @@ function inferCategoryFromLine(line: string): CarePlanItemCategory {
 function fallbackParseCarePlanText(rawText: string): CarePlanItem[] {
   const lines = rawText
     .split(/\r?\n|;/)
-    .map((line) => line.replace(/^[-•*\d.)\s]+/, '').trim())
+    .map((line) => line.trim())
     .filter((line) => line.length >= 3);
 
   return lines.map((line, index) => {
@@ -278,6 +277,9 @@ export async function POST(request: Request) {
     );
   }
 
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
+  }
   const mode = body.mode;
   if (mode !== 'text' && mode !== 'image') {
     return NextResponse.json(
@@ -312,7 +314,11 @@ export async function POST(request: Request) {
       ].join('\n'),
     });
 
-    if (!aiResult.ok) {
+    const extracted = aiResult.ok && aiResult.data && Array.isArray(aiResult.data.items)
+      ? sanitizeExtractedItems(aiResult.data.items, 'ai_text') : [];
+    // Text extraction is accepted only when every instruction is present verbatim.
+    if (!aiResult.ok || !aiResult.data || !extracted.length ||
+        !extracted.every(item => rawText.includes(item.originalInstruction))) {
       const items = fallbackParseCarePlanText(rawText);
       const flags = runCombinedRedFlagCheck(rawText, items);
       const payload: ExtractCarePlanResponse = {
@@ -325,7 +331,7 @@ export async function POST(request: Request) {
       return NextResponse.json(payload);
     }
 
-    const items = sanitizeExtractedItems(aiResult.data.items, 'ai_text');
+    const items = extracted;
     const flags = runCombinedRedFlagCheck(rawText, items);
     const unreadableWarning =
       Boolean(aiResult.data.unreadableWarning) || items.length === 0;
@@ -381,7 +387,7 @@ export async function POST(request: Request) {
     ],
   });
 
-  if (!aiResult.ok) {
+  if (!aiResult.ok || !aiResult.data || !Array.isArray(aiResult.data.items)) {
     if (isSampleErx) {
       const payload: ExtractCarePlanResponse = {
         items: SAMPLE_ERX_FALLBACK_ITEMS,
@@ -404,6 +410,14 @@ export async function POST(request: Request) {
   }
 
   const items = sanitizeExtractedItems(aiResult.data.items, 'ai_erx');
+  if (isSampleErx && (items.length !== SAMPLE_ERX_FALLBACK_ITEMS.length ||
+      !SAMPLE_ERX_FALLBACK_ITEMS.every(expected =>
+        items.some(item => item.originalInstruction === expected.originalInstruction)))) {
+    return NextResponse.json({
+      items: SAMPLE_ERX_FALLBACK_ITEMS,
+      redFlagDetected: false, redFlagMatchedTerms: [], unreadableWarning: false, usedFallback: true,
+    } satisfies ExtractCarePlanResponse);
+  }
   const flags = runCombinedRedFlagCheck(undefined, items);
   const unreadableWarning =
     Boolean(aiResult.data.unreadableWarning) || items.length === 0;

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import AppHeader from '@/components/AppHeader';
 import { ClinicianReplyCard } from '@/components/ClinicianReplyCard';
 import DoctorView from '@/components/DoctorView';
@@ -56,7 +56,7 @@ function inferCategoryFromLine(line: string): CarePlanItemCategory {
 function parsePastedCarePlan(rawText: string): CarePlanItem[] {
   const lines = rawText
     .split(/\r?\n|;/)
-    .map((line) => line.replace(/^[-•*\d.)\s]+/, '').trim())
+    .map((line) => line.trim())
     .filter((line) => line.length >= 3);
 
   return lines.map((line, index) => {
@@ -131,7 +131,7 @@ function buildSampleErxPlan(): CarePlan {
       id: 'sample_erx_1',
       category: 'medication',
       name: 'Amoxicillin 500mg',
-      originalInstruction: 'Take Amoxicillin 500mg capsule 3 times a day with meals for 7 full days.',
+      originalInstruction: 'Amoxicillin 500mg 3 times a day with meals for 7 days.',
       frequencyPerDay: 3,
       requiresMeals: true,
       courseType: 'short_course_antibiotic',
@@ -140,16 +140,15 @@ function buildSampleErxPlan(): CarePlan {
       id: 'sample_erx_2',
       category: 'lab',
       name: 'Fasting Blood Sugar (FBS) & CBC',
-      originalInstruction: 'Complete Fasting Blood Sugar (FBS) and CBC on a weekday morning (fast 8–10 hours).',
+      originalInstruction: 'Fasting Blood Sugar & CBC on a weekday morning.',
       requiresFasting: true,
       weekdayMorningOnly: true,
-      isBrandedOrHighCost: true,
     },
     {
       id: 'sample_erx_3',
       category: 'followup',
       name: '1-Week Clinic Follow-Up',
-      originalInstruction: 'Return for a clinic follow-up in 1 week to review lab results and symptoms.',
+      originalInstruction: 'Return for a face-to-face follow-up in 1 week.',
       inPersonVisitRequired: true,
     },
   ];
@@ -172,6 +171,8 @@ export default function Home() {
   const [isHydrated, setIsHydrated] = useState(false);
   const [hasUnreadBrief, setHasUnreadBrief] = useState(false);
   const [isExtracting, setIsExtracting] = useState(false);
+  // Ignore extraction responses after reset or replacement.
+  const extractionVersion = useRef(0);
   const [extractionWarning, setExtractionWarning] = useState<string | null>(null);
   const [usedFallback, setUsedFallback] = useState(false);
 
@@ -207,6 +208,7 @@ export default function Home() {
   };
 
   const handleStepSelect = (step: 1 | 2 | 3) => {
+    if (isExtracting && step !== 1) return;
     setSession((prev) => {
       if (step === 3 && (!prev.carePlan || prev.assessments.length === 0)) {
         return prev;
@@ -217,11 +219,14 @@ export default function Home() {
 
   const canNavigateToStep = (step: 1 | 2 | 3): boolean => {
     if (step === 1) return true;
+    if (isExtracting) return false;
     if (step === 2) return Boolean(session.carePlan && session.carePlan.items.length > 0);
     return Boolean(session.carePlan && session.assessments.length > 0);
   };
 
   const handleSelectPersona = (preset: PersonaPreset) => {
+    extractionVersion.current++;
+    setIsExtracting(false);
     setExtractionWarning(null);
     setUsedFallback(false);
     const defaultConstraints = createDefaultConstraints();
@@ -249,6 +254,7 @@ export default function Home() {
   };
 
   const handleExtractText = async (rawText: string) => {
+    const requestVersion = ++extractionVersion.current;
     setIsExtracting(true);
     setExtractionWarning(null);
     setUsedFallback(false);
@@ -265,6 +271,7 @@ export default function Home() {
       }
 
       const data = (await response.json()) as ExtractCarePlanResponse;
+      if (requestVersion !== extractionVersion.current) return;
       setUsedFallback(Boolean(data.usedFallback));
 
       if (data.items.length === 0) {
@@ -293,6 +300,7 @@ export default function Home() {
         clinicianReply: null,
       }));
     } catch {
+      if (requestVersion !== extractionVersion.current) return;
       const flags = detectRedFlags(rawText);
       const items = parsePastedCarePlan(rawText);
 
@@ -323,7 +331,7 @@ export default function Home() {
         clinicianReply: null,
       }));
     } finally {
-      setIsExtracting(false);
+      if (requestVersion === extractionVersion.current) setIsExtracting(false);
     }
   };
 
@@ -348,6 +356,7 @@ export default function Home() {
       return;
     }
 
+    const requestVersion = ++extractionVersion.current;
     setIsExtracting(true);
     setExtractionWarning(null);
     setUsedFallback(false);
@@ -369,6 +378,7 @@ export default function Home() {
       }
 
       const data = (await response.json()) as ExtractCarePlanResponse;
+      if (requestVersion !== extractionVersion.current) return;
       setUsedFallback(Boolean(data.usedFallback));
 
       if (data.unreadableWarning || data.items.length === 0) {
@@ -399,6 +409,7 @@ export default function Home() {
         clinicianReply: null,
       }));
     } catch {
+      if (requestVersion !== extractionVersion.current) return;
       setUsedFallback(true);
       setExtractionWarning(
         session.locale === 'tl'
@@ -406,11 +417,12 @@ export default function Home() {
           : 'Could not process the image right now. Please try Paste Text or the Sample e-Rx.'
       );
     } finally {
-      setIsExtracting(false);
+      if (requestVersion === extractionVersion.current) setIsExtracting(false);
     }
   };
 
   const handleTrySampleErx = async () => {
+    const requestVersion = ++extractionVersion.current;
     setIsExtracting(true);
     setExtractionWarning(null);
     setUsedFallback(false);
@@ -439,6 +451,7 @@ export default function Home() {
       }
 
       const data = (await response.json()) as ExtractCarePlanResponse;
+      if (requestVersion !== extractionVersion.current) return;
       if (data.items.length === 0) {
         throw new Error('Sample e-Rx extraction returned no items.');
       }
@@ -461,6 +474,7 @@ export default function Home() {
         clinicianReply: null,
       }));
     } catch {
+      if (requestVersion !== extractionVersion.current) return;
       setUsedFallback(true);
       setSession((prev) => ({
         ...prev,
@@ -471,7 +485,7 @@ export default function Home() {
         clinicianReply: null,
       }));
     } finally {
-      setIsExtracting(false);
+      if (requestVersion === extractionVersion.current) setIsExtracting(false);
     }
   };
 
@@ -554,6 +568,8 @@ export default function Home() {
   };
 
   const handleReset = () => {
+    extractionVersion.current++;
+    setIsExtracting(false);
     const fresh = clearSessionState();
     setSession(fresh);
     setHasUnreadBrief(false);
