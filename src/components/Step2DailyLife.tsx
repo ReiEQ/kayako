@@ -31,12 +31,12 @@ export default function Step2DailyLife({
   onBack,
   onCheckFeasibility,
 }: Step2DailyLifeProps) {
-  const [openGroups, setOpenGroups] = useState<Record<FrictionChipCategory, boolean>>({
+  const [openGroups, setOpenGroups] = useState<Record<FrictionChipCategory, boolean>>(() => ({
     work_schedule: true,
     budget_levers: true,
-    travel_access: false,
-    home_caregiving: false,
-  });
+    travel_access: FRICTION_CHIPS.some(chip => chip.category === 'travel_access' && constraints.selectedChips.includes(chip.id)),
+    home_caregiving: FRICTION_CHIPS.some(chip => chip.category === 'home_caregiving' && constraints.selectedChips.includes(chip.id)),
+  }));
 
   const baseId = useId();
   const shiftStartId = `${baseId}-shift-start`;

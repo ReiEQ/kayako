@@ -28,6 +28,7 @@ export function createDefaultSessionState(): KayaKoSessionState {
     assessments: [],
     cardTone: 'tl',
     editedDoctorCardText: '',
+    doctorDraftState: null,
     sentBrief: null,
     clinicianReply: null,
   };

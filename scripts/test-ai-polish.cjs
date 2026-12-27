@@ -126,7 +126,12 @@ async function main() {
       assert.equal(context.barriers.length, fixture.conflicts.length);
       for (const c of fixture.conflicts) {
         assert.ok(draft.includes(c.itemName));
-        assert.ok(draft.includes(tone === 'en' ? c.draftQuestionEn ?? c.reasonEn : c.draftQuestionTl ?? c.reasonTl));
+        const original = tone === 'en' ? c.draftQuestionEn ?? c.reasonEn : c.draftQuestionTl ?? c.reasonTl;
+        // Every clinical question clause is verbatim, even when its known nonclinical lead changes.
+        for (const part of original.split(/(?<=\?) /)) {
+          const clinical = part.includes(' — ') ? part.split(' — ').slice(1).join(' — ') : part;
+          assert.ok(draft.includes(clinical), 'missing original question: ' + clinical);
+        }
         const item = preset.carePlan.items.find(item => item.id === c.carePlanItemId);
         assert.equal(c.originalInstruction, item.originalInstruction);
       }
@@ -137,61 +142,67 @@ async function main() {
   }
   console.log('PASS: both personas, exact bilingual content, private candidates, compact Gemini input');
 
-  // Equal severity/count/category but different approved rules must change the
-  // actual opening, not merely the unchanged clinical-question lines.
+  // Known nonclinical leads are replaced once; complete and unknown questions
+  // keep their original wording rather than gaining a redundant explanation.
   const sample = makeFixture(carlo);
-  // A generic synthetic question isolates the wording for distinct barriers.
   const original = { ...sample.conflicts[0], itemName: 'Plan item',
-    draftQuestionEn: 'Could we discuss how to manage this?',
-    draftQuestionTl: 'Pwede po ba nating pag-usapan kung paano ito ma-manage?' };
-  const one = (rule, name) => ({
+    draftQuestionEn: 'We do not have a refrigerator at home — how should I store this safely, or is there another suitable option?',
+    draftQuestionTl: 'Wala po kaming ref sa bahay — paano ko po ito maitatago nang ligtas, o may iba pa pong angkop na opsyon?' };
+  const generic = { ...original,
+    draftQuestionEn: 'May I ask if a generic or lower-cost option is appropriate for this medication?',
+    draftQuestionTl: 'Pwede po bang itanong kung ok ang generic o mas abot-kayang opsyon para sa gamot na ito?' };
+  const one = (rule, name, item = original) => ({
     ...sample.body, sharedConflicts: [{
-      ...original, severity: 'cost_access_barrier', matchedRuleIds: [rule],
+      ...item, severity: 'cost_access_barrier', matchedRuleIds: [rule],
     }, {
-      ...original, id: 'private-' + name, matchedRuleIds: ['RULE_06_TINGI_COURSE'],
+      ...item, id: 'private-' + name, matchedRuleIds: ['RULE_06_TINGI_COURSE'],
       includeInDoctorNote: false,
     }],
   });
   const resultA = await (await POST(request(one('RULE_04_NO_FRIDGE', 'a')))).json();
   const inputA = JSON.parse(observed.input);
-  const resultB = await (await POST(request(one('RULE_05_GENERIC_LEVER', 'b')))).json();
+  const resultB = await (await POST(request(one('RULE_05_GENERIC_LEVER', 'b', generic)))).json();
   const inputB = JSON.parse(observed.input);
   assert.equal(resultA.usedFallback, false);
   assert.equal(resultB.usedFallback, false);
   assert.equal(inputA.sharedBarrierCount, inputB.sharedBarrierCount);
   assert.equal(inputA.costAccessCount, inputB.costAccessCount);
-  assert.ok(resultA.draftTextEn.includes('I do not have a refrigerator at home.'));
-  assert.ok(resultB.draftTextEn.includes('I am concerned about keeping the expenses manageable.'));
-  assert.ok(resultA.draftTextTl.includes('Wala po kaming refrigerator sa bahay.'));
-  assert.ok(resultB.draftTextTl.includes('Concern ko po kung paano kakayanin ang gastos.'));
-  assert.ok(resultA.draftTextEn.includes(original.draftQuestionEn));
-  assert.ok(resultB.draftTextEn.includes(original.draftQuestionEn));
+  assert.ok(resultA.draftTextEn.includes('There is no refrigerator at our home — how should I store this safely, or is there another suitable option?'));
+  assert.ok(!resultA.draftTextEn.includes('We do not have a refrigerator at home'));
+  assert.ok(resultA.draftTextTl.includes('Wala po kaming refrigerator sa bahay — paano ko po ito maitatago nang ligtas, o may iba pa pong angkop na opsyon?'));
+  assert.ok(!resultA.draftTextTl.includes('Wala po kaming ref sa bahay'));
+  assert.ok(resultB.draftTextEn.includes('• For Plan item: ' + generic.draftQuestionEn));
+  assert.ok(resultB.draftTextTl.includes('• Para po sa Plan item: ' + generic.draftQuestionTl));
   assert.ok(!JSON.stringify(inputA).includes('refills'));
   assert.ok(!JSON.stringify(inputB).includes('refills'));
   mode = 'alternate';
   const alternateResult = await (await POST(request(one('RULE_04_NO_FRIDGE', 'a')))).json();
   assert.equal(alternateResult.usedFallback, false);
-  assert.ok(alternateResult.draftTextEn.includes('My concern is the lack of a refrigerator at home.'));
-  assert.ok(alternateResult.draftTextEn.includes(original.draftQuestionEn));
+  assert.ok(alternateResult.draftTextEn.includes('We have no refrigerator at home — how should I store this safely, or is there another suitable option?'));
   assert.notEqual(alternateResult.draftTextEn, resultA.draftTextEn);
   mode = 'success';
-  // Unrecognized rule strings cannot become model inputs.
   const unknown = await (await POST(request(one('RULE_99_PRIVATE_SENTINEL', 'a')))).json();
   assert.equal(unknown.usedFallback, false);
   assert.ok(!observed.input.includes('PRIVATE_SENTINEL'));
-  const multiBody = one('RULE_04_NO_FRIDGE', 'multi');
+  assert.ok(unknown.draftTextEn.includes(original.draftQuestionEn));
+  const multiBody = one('RULE_04_NO_FRIDGE', 'multi', {
+    ...original,
+    draftQuestionEn: original.draftQuestionEn + ' ' + generic.draftQuestionEn,
+    draftQuestionTl: original.draftQuestionTl + ' ' + generic.draftQuestionTl,
+  });
   multiBody.sharedConflicts[0].matchedRuleIds.push('RULE_05_GENERIC_LEVER');
   multiBody.sharedBudgetRangeLabel = 'Under ₱500 / week';
   multiBody.sharedShiftHours = '10:00 PM – 6:00 AM';
   const multiResult = await (await POST(request(multiBody))).json();
   assert.equal(multiResult.usedFallback, false);
-  assert.ok(multiResult.draftTextEn.includes('I do not have a refrigerator at home.'));
-  assert.ok(multiResult.draftTextEn.includes('I am concerned about keeping the expenses manageable.'));
+  assert.ok(multiResult.draftTextEn.includes('There is no refrigerator at our home — how should I store this safely, or is there another suitable option? ' + generic.draftQuestionEn));
+  assert.ok(multiResult.draftTextTl.includes('Wala po kaming refrigerator sa bahay — paano ko po ito maitatago nang ligtas, o may iba pa pong angkop na opsyon? ' + generic.draftQuestionTl));
+  assert.ok(!multiResult.draftTextEn.includes('We do not have a refrigerator at home'));
   assert.ok(multiResult.draftTextEn.includes('Under ₱500 / week'));
   assert.ok(multiResult.draftTextEn.includes('10:00 PM – 6:00 AM'));
   assert.ok(!observed.input.includes('₱500') && !observed.input.includes('10:00 PM'));
   assert.deepEqual(getPolishBarriers(multiBody.sharedConflicts), [{ id: 0, topics: ['storage', 'affordability'] }]);
-  console.log('PASS: different approved topics personalize individual explanations even with identical barrier counts and preserved questions');
+  console.log('PASS: known lead replacement, no duplicate explanations, complete and unfamiliar questions unchanged, multi-rule coverage and private context');
   console.log('Example A:', resultA.draftTextEn.split('\n')[1]);
   console.log('Example B:', resultB.draftTextEn.split('\n')[1]);
   console.log('Alternate A:', alternateResult.draftTextEn.split('\n')[1]);

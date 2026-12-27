@@ -34,6 +34,7 @@ import type {
   ClinicianReply,
   ConflictAssessment,
   DoctorBrief,
+  DoctorDraftState,
   KayaKoSessionState,
   Locale,
   PatientConstraints,
@@ -248,6 +249,7 @@ export default function Home() {
       constraints: nextConstraints,
       assessments: [],
       editedDoctorCardText: '',
+      doctorDraftState: null,
       sentBrief: null,
       clinicianReply: null,
     }));
@@ -296,6 +298,7 @@ export default function Home() {
         },
         assessments: [],
         editedDoctorCardText: '',
+        doctorDraftState: null,
         sentBrief: null,
         clinicianReply: null,
       }));
@@ -327,6 +330,7 @@ export default function Home() {
         },
         assessments: [],
         editedDoctorCardText: '',
+        doctorDraftState: null,
         sentBrief: null,
         clinicianReply: null,
       }));
@@ -405,6 +409,7 @@ export default function Home() {
         },
         assessments: [],
         editedDoctorCardText: '',
+        doctorDraftState: null,
         sentBrief: null,
         clinicianReply: null,
       }));
@@ -470,6 +475,7 @@ export default function Home() {
         },
         assessments: [],
         editedDoctorCardText: '',
+        doctorDraftState: null,
         sentBrief: null,
         clinicianReply: null,
       }));
@@ -481,6 +487,7 @@ export default function Home() {
         carePlan: buildSampleErxPlan(),
         assessments: [],
         editedDoctorCardText: '',
+        doctorDraftState: null,
         sentBrief: null,
         clinicianReply: null,
       }));
@@ -508,6 +515,7 @@ export default function Home() {
         },
         assessments: [],
         editedDoctorCardText: '',
+        doctorDraftState: null,
       };
     });
   };
@@ -524,6 +532,7 @@ export default function Home() {
         constraints,
         assessments: [],
         editedDoctorCardText: '',
+        doctorDraftState: null,
       };
     });
   };
@@ -543,12 +552,23 @@ export default function Home() {
       ...prev,
       assessments,
       editedDoctorCardText,
+      doctorDraftState: null,
       currentStep: 3,
     }));
   };
 
-  const handleChangeAssessments = (next: ConflictAssessment[]) => {
-    setSession((prev) => ({ ...prev, assessments: next }));
+  const handleDoctorDraftChange = (
+    doctorDraftState: DoctorDraftState | null,
+    editedDoctorCardText: string,
+    nextAssessments?: ConflictAssessment[],
+  ) => {
+    // Update consent and its corresponding draft in a single session update.
+    setSession((prev) => ({
+      ...prev,
+      ...(nextAssessments ? { assessments: nextAssessments } : {}),
+      doctorDraftState,
+      editedDoctorCardText,
+    }));
   };
 
   const handleSendToDoctor = (brief: DoctorBrief) => {
@@ -571,7 +591,7 @@ export default function Home() {
     extractionVersion.current++;
     setIsExtracting(false);
     const fresh = clearSessionState();
-    setSession(fresh);
+    setSession((prev) => ({ ...fresh, locale: prev.locale }));
     setHasUnreadBrief(false);
     setExtractionWarning(null);
     setUsedFallback(false);
@@ -642,12 +662,10 @@ export default function Home() {
                 constraints={session.constraints}
                 assessments={session.assessments}
                 cardTone={session.cardTone}
-                onChangeAssessments={handleChangeAssessments}
+                draftState={session.doctorDraftState ?? null}
+                onDoctorDraftChange={handleDoctorDraftChange}
                 onCardToneChange={(cardTone) =>
                   setSession((prev) => ({ ...prev, cardTone }))
-                }
-                onDoctorCardTextChange={(editedDoctorCardText) =>
-                  setSession((prev) => ({ ...prev, editedDoctorCardText }))
                 }
                 onSendToDoctor={handleSendToDoctor}
                 onBack={() => handleStepSelect(2)}

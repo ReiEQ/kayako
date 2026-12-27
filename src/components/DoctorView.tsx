@@ -188,6 +188,12 @@ function ReplyBuilder({
         className="min-h-11 w-full rounded-[10px] bg-kayako-primary px-3 py-2.5 text-sm font-semibold text-white hover:bg-kayako-primary-hover disabled:cursor-not-allowed disabled:opacity-50">
         {copy.sendReplyButton}
       </button>
+      {attachEvent && !eventValid && !sent && (
+        <p className="text-xs leading-relaxed text-kayako-muted" role="status">
+          {tl ? 'Pumili ng valid na petsa, suriin ang oras at tagal kung inilagay, at i-check ang confirmation box para maipadala.'
+            : 'Select a valid date, check any optional time and duration, and tick the confirmation box above to send.'}
+        </p>
+      )}
       {sent && <p role="status" className="text-xs font-semibold text-kayako-primary">{copy.replySentFeedback}</p>}
     </form>
   );
@@ -283,12 +289,19 @@ export default function DoctorView({
         })}
         {shared.length === 0 && <p className={`${cardClass} text-xs text-kayako-muted`}>{tl ? 'Walang balakid na ibinahagi ng pasyente.' : 'The patient has not shared any barriers.'}</p>}
       </section>
-      <section className="space-y-1.5 rounded-[10px] border border-slate-300 bg-background p-3">
-        <h2 className="text-xs font-bold text-slate-700">
-          {tl ? 'Inaprubahang Mensahe ng Pasyente' : 'Patient’s Approved Message'} · {sentBrief.cardTone === 'tl' ? dictionary.step3.toneTaglish : dictionary.step3.toneEnglish}
-        </h2>
-        <blockquote className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-700">{sentBrief.patientMessageText}</blockquote>
-      </section>
+      <details key={sentBrief.briefId + sentBrief.sentAtIso}
+        open={sentBrief.hasAdditionalPatientMessage !== false}
+        className="rounded-[10px] border border-slate-300 bg-background p-3">
+        <summary className="min-h-11 cursor-pointer text-sm font-bold leading-relaxed text-kayako-primary">
+          {tl ? 'Tingnan ang buong mensahe ng pasyente' : 'View full patient message'} · {sentBrief.cardTone === 'tl' ? dictionary.step3.toneTaglish : dictionary.step3.toneEnglish}
+          {sentBrief.hasAdditionalPatientMessage === true && (
+            <span className="block text-xs font-medium text-slate-700">
+              {tl ? 'May sariling note o edits ang pasyente.' : 'Includes a patient note or manual edits.'}
+            </span>
+          )}
+        </summary>
+        <blockquote className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-700">{sentBrief.patientMessageText}</blockquote>
+      </details>
       <ReplyBuilder key={`${sentBrief.briefId}:${sentBrief.sentAtIso}`} locale={locale} dictionary={dictionary} onSendReply={onSendReply} />
       <button type="button" onClick={onBackToPatient} className="min-h-11 text-sm font-semibold text-kayako-muted hover:text-kayako-primary">{backLabel}</button>
     </section>
