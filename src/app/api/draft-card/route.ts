@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { detectRedFlags } from '@/data/redFlags';
+import { openings, closings, sanitizePolishedDraft } from '@/lib/doctorDraftSafety';
 import {
   generateStructuredJson,
   DRAFT_DOCTOR_CARD_SCHEMA,
@@ -94,58 +95,6 @@ function parseBudget(label: unknown): WeeklyBudgetRange {
     if (label === labels.en || label === labels.tl) return range as WeeklyBudgetRange;
   }
   return 'prefer_not_to_share';
-}
-
-const openings: Record<Locale, string[]> = {
-  en: [
-    'Hi Doc! Thank you for my care plan. I have a few practical questions so I can follow it consistently.',
-    'Hi Doc! I want to follow my care plan as prescribed. Could we discuss these practical concerns?',
-    'Hi Doc! I appreciate your guidance. May I ask about a few things that could make following my care plan easier?',
-  ],
-  tl: [
-    'Hi Doc! Salamat po sa care plan. May ilang praktikal na tanong po ako para masunod ko ito nang maayos.',
-    'Hi Doc! Gusto ko pong masunod ang care plan ayon sa instructions ninyo. Pwede po nating pag-usapan ang mga concern na ito?',
-    'Hi Doc! Salamat po sa guidance ninyo. May ilang tanong po ako para mas maging akma ang care plan sa routine ko.',
-  ],
-};
-
-const closings: Record<Locale, string[]> = {
-  en: [
-    'I will not change or stop any medication or lab test without your approval. Thank you, Doc!',
-    'Thank you, Doc. I will follow your instructions and wait for your approval before making any changes.',
-  ],
-  tl: [
-    'Hindi po ako magbabago o hihinto ng gamot o lab test hangga’t wala pong go-signal ninyo. Salamat po, Doc!',
-    'Salamat po, Doc. Susundin ko po ang instructions ninyo at hihintayin ang approval bago gumawa ng anumang pagbabago.',
-  ],
-};
-
-const SAFETY_ASSURANCE_LINE: Record<Locale, string> = {
-  en: 'I will not change or stop any medication or lab test without your approval. Thank you, Doc!',
-  tl: 'Hindi po ako magbabago o hihinto ng gamot o lab test hangga’t wala pong go-signal ninyo. Salamat po, Doc!',
-};
-
-function sanitizePolishedDraft(value: unknown, tone: Locale): string | null {
-  if (typeof value !== 'string') return null;
-  const trimmed = value.trim();
-  if (trimmed.length < 20 || trimmed.length > 4000) return null;
-  if (detectRedFlags(trimmed).redFlagDetected) return null;
-
-  const lower = trimmed.toLowerCase();
-  const hasSafetyAssurance =
-    tone === 'en'
-      ? lower.includes('without your approval') ||
-        lower.includes('before making any changes') ||
-        lower.includes('wait for your approval')
-      : lower.includes('go-signal') ||
-        lower.includes('approval') ||
-        lower.includes('hindi po ako magbabago');
-
-  if (!hasSafetyAssurance) {
-    return `${trimmed}\n${SAFETY_ASSURANCE_LINE[tone]}`;
-  }
-
-  return trimmed;
 }
 
 // Narrow, non-clinical considerations that are not among the deterministic rules.
@@ -265,7 +214,7 @@ export async function POST(request: Request) {
         'Do not diagnose, prescribe, recommend specific drugs or doses, suggest skipping labs, or alter medical advice.',
         'ONLY reference items explicitly listed in sharedConflicts (and optional sharedShiftHours, sharedBudgetRangeLabel, or optionalNote when provided). Never infer or mention unshared items or private constraints.',
         'Write draftTextEn in warm, concise, respectful English, and draftTextTl in polite natural Taglish.',
-        'Format each draft with a short greeting, concise bullet points ("• ") for each shared conflict asking practical questions for the doctor, optional context if provided, and a closing line confirming the patient will not change or stop any medication or lab test without the doctor’s approval.',
+        'For each language, choose exactly one opening and one closing from allowedOpenings and allowedClosings. Copy every middle line from approvedDraftEn or approvedDraftTl exactly, without rewriting, omitting or adding text. Replace only the first and last lines. The middle contains already vetted questions and approved context.',
         'For aiEdgeCases, select at most two distinct candidates from candidateEdges only if explicitly supported by optionalNote or an approved originalInstruction. Copy candidate fields exactly; if uncertain or none apply, return [].',
       ].join('\n'),
       input: JSON.stringify({
@@ -274,11 +223,13 @@ export async function POST(request: Request) {
         ...(shift ? { sharedShiftHours: body.sharedShiftHours } : {}),
         ...(constraints.includeBudgetRangeInNote ? { sharedBudgetRangeLabel: body.sharedBudgetRangeLabel } : {}),
         candidateEdges: candidates,
+        allowedOpenings: openings, allowedClosings: closings,
+        approvedDraftEn: fallback.draftTextEn, approvedDraftTl: fallback.draftTextTl,
       }),
     });
     if (!result.ok || !record(result.data) || !Array.isArray(result.data.aiEdgeCases)) return fallbackResponse();
-    const en = sanitizePolishedDraft(result.data.draftTextEn, 'en');
-    const tl = sanitizePolishedDraft(result.data.draftTextTl, 'tl');
+    const en = sanitizePolishedDraft(result.data.draftTextEn, 'en', fallback.draftTextEn);
+    const tl = sanitizePolishedDraft(result.data.draftTextTl, 'tl', fallback.draftTextTl);
     if (!en || !tl) return fallbackResponse();
 
     // Rebuild from trusted candidates; never return an arbitrary model-created item or extra text.

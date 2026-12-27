@@ -1,6 +1,8 @@
 'use client';
 
 import { useId, useState } from 'react';
+import RedFlagBanner from './RedFlagBanner';
+import { detectRedFlags } from '@/data/redFlags';
 import { PERSONA_PRESETS } from '@/data/personas';
 import type { KayaKoDictionary } from '@/i18n';
 import type {
@@ -69,6 +71,8 @@ export default function Step1CarePlan({
   const fileInputId = useId();
 
   const items = carePlan?.items ?? [];
+  const pasteRedFlags = detectRedFlags(pasteText).redFlagMatchedTerms.filter(term =>
+    !carePlan?.redFlagMatchedTerms.includes(term));
 
   const handleStartEdit = (item: CarePlanItem) => {
     setEditingItemId(item.id);
@@ -205,6 +209,7 @@ export default function Step1CarePlan({
           aria-labelledby={pasteTabId}
           className="space-y-3 rounded-2xl border border-[#E2E8F0] bg-white p-4 shadow-xs"
         >
+          <RedFlagBanner matchedTerms={pasteRedFlags} dictionary={dictionary} />
           <label htmlFor={pasteTextareaId} className="sr-only">
             {dictionary.step1.tabPaste}
           </label>
@@ -551,7 +556,7 @@ export default function Step1CarePlan({
       {/* Primary CTA */}
       <button
         type="button"
-        disabled={items.length === 0 || isExtracting}
+        disabled={items.length === 0 || isExtracting || pasteRedFlags.length > 0}
         onClick={onContinue}
         className={`inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-5 text-sm font-semibold text-white transition-colors hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50 ${focusRing}`}
       >
