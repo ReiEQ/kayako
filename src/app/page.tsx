@@ -207,7 +207,12 @@ export default function Home() {
   };
 
   const handleStepSelect = (step: 1 | 2 | 3) => {
-    setSession((prev) => ({ ...prev, currentStep: step }));
+    setSession((prev) => {
+      if (step === 3 && (!prev.carePlan || prev.assessments.length === 0)) {
+        return prev;
+      }
+      return { ...prev, currentStep: step };
+    });
   };
 
   const canNavigateToStep = (step: 1 | 2 | 3): boolean => {
@@ -488,6 +493,23 @@ export default function Home() {
           redFlagMatchedTerms: flags.redFlagMatchedTerms,
         },
         assessments: [],
+        editedDoctorCardText: '',
+      };
+    });
+  };
+
+  const handleChangeConstraints = (constraints: PatientConstraints) => {
+    setSession((prev) => {
+      if (JSON.stringify(prev.constraints) === JSON.stringify(constraints)) {
+        return prev;
+      }
+
+      // Results belong to the previous inputs. Require a fresh feasibility check.
+      return {
+        ...prev,
+        constraints,
+        assessments: [],
+        editedDoctorCardText: '',
       };
     });
   };
@@ -590,9 +612,7 @@ export default function Home() {
                 locale={session.locale}
                 dictionary={dictionary}
                 constraints={session.constraints}
-                onChangeConstraints={(constraints) =>
-                  setSession((prev) => ({ ...prev, constraints }))
-                }
+                onChangeConstraints={handleChangeConstraints}
                 onBack={() => handleStepSelect(1)}
                 onCheckFeasibility={handleCheckFeasibility}
               />
