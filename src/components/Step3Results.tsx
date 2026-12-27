@@ -149,6 +149,7 @@ export default function Step3Results({
   const [edited, setEdited] = useState<{ key: string; text: string } | null>(null);
   const [feedback, setFeedback] = useState<{ key: string; text: string } | null>(null);
   const [polished, setPolished] = useState<{ key: string; en: string; tl: string } | null>(null);
+  const [restoreKey, setRestoreKey] = useState<string | null>(null);
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const requestRef = useRef<{ key: string; controller: AbortController } | null>(null);
 
@@ -215,16 +216,34 @@ export default function Step3Results({
     return text;
   }
   const generated = draftFor(assessments, cardTone);
-  const message = edited?.key === draftKey ? edited.text :
-    polished?.key === inputKey ? polished[cardTone] : generated;
+  const isRefined = polished?.key === inputKey;
+  const generatedDraft = isRefined ? polished[cardTone] : generated;
+  const message = edited?.key === draftKey ? edited.text : generatedDraft;
+  const isManuallyEdited = message !== generatedDraft;
+  const confirmingRestore = isManuallyEdited && restoreKey === draftKey;
   const redFlags = detectRedFlags([constraints.optionalNote, message].join(' '));
   const matchedTerms = Array.from(new Set([...carePlan.redFlagMatchedTerms, ...redFlags.redFlagMatchedTerms]));
   const blocked = carePlan.redFlagDetected || redFlags.redFlagDetected || !message.trim();
   const messageFeedback = feedback?.key === draftKey ? feedback.text : '';
+  const cannotRefine = blocked || isPolishing || isRefined || isManuallyEdited || shared.length === 0;
+  // Before any AI success there is no AI-refined draft to restore.
+  const restoreLabel = isRefined
+    ? (tl ? 'Ibalik ang AI-refined draft' : 'Restore AI-refined draft')
+    : (tl ? 'Ibalik ang orihinal na draft' : 'Restore original draft');
+
+  function restoreDraft() {
+    if (!confirmingRestore) return;
+    cancelPolish();
+    setEdited(null);
+    setRestoreKey(null);
+    setFeedback(null);
+    onDoctorCardTextChange?.(generatedDraft);
+  }
 
   function clearEdit(next: ConflictAssessment[], tone: Locale) {
     cancelPolish();
     setEdited(null);
+    setRestoreKey(null);
     setPolished(null);
     setFeedback(null);
     onDoctorCardTextChange?.(draftFor(next, tone));
@@ -244,13 +263,16 @@ export default function Step3Results({
     if (tone === cardTone) return;
     cancelPolish();
     setEdited(null);
+    setRestoreKey(null);
     setFeedback(null);
     onDoctorCardTextChange?.(polished?.key === inputKey ? polished[tone] : draftFor(assessments, tone));
     onCardToneChange(tone);
   }
 
   async function polishWithAi() {
-    if (blocked || isPolishing || shared.length === 0) return;
+    // Guard the handler too: repeated clicks before React renders must not
+    // create another request or overwrite a patient's edited message.
+    if (cannotRefine || requestRef.current?.key === draftKey) return;
     cancelPolish();
     const controller = new AbortController();
     const request = { key: draftKey, controller };
@@ -273,7 +295,16 @@ export default function Step3Results({
     const fallbackMessage = tl
       ? 'Hindi available ang AI ngayon. Maaari mo pa ring i-edit at ibahagi ang kasalukuyang draft.'
       : 'AI is unavailable right now. You can still edit and share your current draft.';
-    const timer = setTimeout(() => controller.abort(), 28000);
+    const invalidMessage = tl
+      ? 'Hindi ma-verify nang ligtas ang AI wording. Hindi binago ang kasalukuyang draft.'
+      : 'AI wording could not be safely verified. Your current draft is unchanged.';
+    const timeoutMessage = tl
+      ? 'Masyadong matagal ang AI. Maaari mo pa ring i-edit at ibahagi ang kasalukuyang draft.'
+      : 'AI took too long. You can still edit and share your current draft.';
+    const rateLimitMessage = tl
+      ? 'Maraming gumagamit ng AI ngayon. Maaari mo pa ring gamitin ang kasalukuyang draft.'
+      : 'AI is busy right now. You can still use your current draft.';
+    const timer = setTimeout(() => controller.abort(), 18000);
     try {
       const res = await fetch('/api/draft-card', {
         method: 'POST',
@@ -286,6 +317,7 @@ export default function Step3Results({
           sharedConflicts: sharedConflicts.map(c => ({
             id: c.id, carePlanItemId: c.carePlanItemId, itemName: c.itemName,
             originalInstruction: c.originalInstruction, severity: c.severity, source: c.source,
+            matchedRuleIds: c.matchedRuleIds,
             reasonEn: c.reasonEn, reasonTl: c.reasonTl, draftQuestionEn: c.draftQuestionEn,
             draftQuestionTl: c.draftQuestionTl, doctorLeverEn: c.doctorLeverEn,
             doctorLeverTl: c.doctorLeverTl, includeInDoctorNote: true,
@@ -297,12 +329,18 @@ export default function Step3Results({
       });
       if (!res.ok) throw new Error('Draft request failed');
       const data = await res.json() as DraftDoctorCardResponse;
-      if (requestRef.current !== request || controller.signal.aborted) return;
+      if (requestRef.current !== request) return;
+      if (controller.signal.aborted) {
+        setFeedback({ key: draftKey, text: timeoutMessage });
+        return;
+      }
       if (!data || data.usedFallback !== false || typeof data.draftTextEn !== 'string' ||
           typeof data.draftTextTl !== 'string' || !data.draftTextEn.trim() ||
           !data.draftTextTl.trim() || !Array.isArray(data.aiEdgeCases) ||
           detectRedFlags(data.draftTextEn + '\n' + data.draftTextTl).redFlagDetected) {
-        setFeedback({ key: draftKey, text: fallbackMessage });
+        setFeedback({ key: draftKey, text: data?.fallbackReason === 'timeout' ? timeoutMessage :
+          data?.fallbackReason === 'rate_limited' ? rateLimitMessage :
+          data?.fallbackReason === 'invalid_selection' || data?.fallbackReason === 'safety_blocked' ? invalidMessage : fallbackMessage });
         return;
       }
 
@@ -330,17 +368,18 @@ export default function Step3Results({
       const next = [...assessments, ...added];
       const nextKey = consentKey(next);
       setEdited(null);
+      setRestoreKey(null);
       setPolished({ key: nextKey, en: data.draftTextEn, tl: data.draftTextTl });
       if (added.length) onChangeAssessments(next);
       onDoctorCardTextChange?.(cardTone === 'en' ? data.draftTextEn : data.draftTextTl);
       setFeedback({
         key: JSON.stringify([nextKey, cardTone]),
         text: added.length
-          ? (tl ? 'Naayos ang draft. Pribado muna ang mga bagong AI consideration.' : 'Draft polished. New AI considerations are private until you choose to share them.')
-          : (tl ? 'Naayos ang draft gamit ang AI. Suriin ito bago ibahagi.' : 'Draft polished with AI. Review it before sharing.'),
+          ? (tl ? 'Naayos ang draft. Pribado muna ang mga bagong AI consideration.' : 'Draft refined. New AI considerations are private until you choose to share them.')
+          : (tl ? 'Naayos ang draft gamit ang AI. Suriin ito bago ibahagi.' : 'Draft refined with AI. Review it before sharing.'),
       });
     } catch {
-      if (requestRef.current === request) setFeedback({ key: draftKey, text: fallbackMessage });
+      if (requestRef.current === request) setFeedback({ key: draftKey, text: controller.signal.aborted ? timeoutMessage : fallbackMessage });
     } finally {
       clearTimeout(timer);
       if (requestRef.current === request) {
@@ -458,7 +497,8 @@ export default function Step3Results({
               onChange={(event) => {
                 cancelPolish();
                 const text = event.target.value;
-                setEdited({ key: draftKey, text });
+                setEdited(text === generatedDraft ? null : { key: draftKey, text });
+                setRestoreKey(null);
                 setFeedback(null);
                 onDoctorCardTextChange?.(text);
               }}
@@ -469,14 +509,54 @@ export default function Step3Results({
               {tl ? 'Suriin ang message bago ibahagi. Magre-reset ang edits kapag binago ang sharing o wika.' : 'Review your message before sharing. Changing sharing choices or language refreshes the draft.'}
             </p>
             <div className="space-y-1.5">
-              <button type="button" onClick={polishWithAi} disabled={blocked || isPolishing || shared.length === 0}
+              <button type="button" onClick={polishWithAi} disabled={cannotRefine}
                 aria-busy={isPolishing}
-                className="w-full min-h-11 rounded-[10px] border border-kayako-teal-border bg-kayako-teal-soft px-3 py-2 text-sm font-semibold text-kayako-primary hover:bg-teal-100 disabled:cursor-not-allowed disabled:opacity-50">
-                {isPolishing ? (tl ? 'Inaayos ang draft…' : 'Polishing draft…') : (tl ? 'Ayusin gamit ang AI' : 'Polish with AI')}
+                className={`flex w-full min-h-11 items-center justify-center gap-2 rounded-[10px] border px-3 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed ${
+                  isRefined
+                    ? 'border-kayako-teal-border bg-kayako-teal-soft text-kayako-primary'
+                    : 'border-kayako-teal-border bg-kayako-teal-soft text-kayako-primary hover:bg-teal-100 disabled:opacity-50'
+                }`}>
+                {isRefined && <span aria-hidden="true">✓</span>}
+                {isPolishing ? (tl ? 'Inaayos ang draft…' : 'Refining with AI…')
+                  : isRefined ? (tl ? 'Naayos gamit ang AI' : 'Refined with AI')
+                  : (tl ? 'Ayusin gamit ang AI' : 'Refine with AI')}
               </button>
-              <p className="text-xs leading-relaxed text-kayako-muted">
-                {tl ? 'Aprubadong balakid at context lang ang ipapadala sa AI, kasama ang optional note na nasa draft. Maaari mo pa ring gamitin ang message habang naghihintay.' : 'Only approved barriers and context, including the optional note in your draft, are sent to AI. You can still use your message while waiting.'}
-              </p>
+              {isManuallyEdited ? (
+                <>
+                  <p className="text-xs leading-relaxed text-kayako-muted">
+                    {tl ? 'Naka-disable ang AI refinement para maprotektahan ang manual edits mo.' : 'AI refinement is disabled to protect your manual edits.'}
+                  </p>
+                  {confirmingRestore ? (
+                    <div className="space-y-2 rounded-lg border border-kayako-border bg-slate-50 p-3" role="group" aria-label={restoreLabel}>
+                      <p className="text-sm font-semibold">{restoreLabel}?</p>
+                      <p className="text-xs text-kayako-muted">
+                        {tl ? 'Mawawala ang manual edits mo.' : 'Your manual changes will be discarded.'}
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" onClick={() => setRestoreKey(null)}
+                          className={`${actionClass} bg-white text-kayako-primary hover:bg-kayako-teal-soft`}>
+                          {tl ? 'Kanselahin' : 'Cancel'}
+                        </button>
+                        <button type="button" onClick={restoreDraft}
+                          className={`${actionClass} bg-kayako-primary text-white hover:bg-kayako-primary-hover`}>
+                          {tl ? 'Ibalik ang draft' : 'Restore draft'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button type="button" onClick={() => setRestoreKey(draftKey)}
+                      className={`${actionClass} w-full bg-white text-kayako-primary hover:bg-kayako-teal-soft`}>
+                      {restoreLabel}
+                    </button>
+                  )}
+                </>
+              ) : (
+                <p className="text-xs leading-relaxed text-kayako-muted" aria-live="polite">
+                  {isRefined
+                    ? (tl ? 'Naayos na ang draft gamit ang AI. Maaari mo pa itong i-edit.' : 'Your draft has been refined. You can still edit it manually.')
+                    : (tl ? 'Inaayos ng AI ang generated draft gamit ang mga aprubadong balakid. Hindi ipinapadala sa AI ang manual edits, optional note o mga tanong.' : 'AI refines the generated draft using approved barrier topics. Your manual edits, questions and optional note are not sent to Gemini.')}
+                </p>
+              )}
             </div>
             <div className="flex flex-wrap gap-2">
               <button type="button" disabled={blocked} onClick={copyMessage}

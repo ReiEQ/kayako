@@ -4,6 +4,12 @@ import type { CarePlanItem, ConflictAssessment } from '../types/kayako';
 export const DEFAULT_GEMINI_MODEL =
   process.env.GEMINI_MODEL?.trim() || 'gemini-helium';
 
+export const DEFAULT_GEMINI_POLISH_MODEL = 'gemini-3.5-flash-lite';
+
+export function getGeminiPolishModel(): string {
+  return process.env.GEMINI_POLISH_MODEL?.trim() || DEFAULT_GEMINI_POLISH_MODEL;
+}
+
 export const DEFAULT_GEMINI_TIMEOUT_MS = 25_000;
 
 export type SupportedImageMimeType = 'image/png' | 'image/jpeg' | 'image/webp';
@@ -16,6 +22,7 @@ export type GeminiFailureReason =
   | 'missing_api_key'
   | 'timeout'
   | 'api_error'
+  | 'rate_limited'
   | 'invalid_json';
 
 export type GeminiJsonResult<T> =
@@ -30,11 +37,14 @@ export interface ExtractCarePlanResponse {
   usedFallback: boolean;
 }
 
+export type DraftFallbackReason = GeminiFailureReason | 'invalid_selection' | 'safety_blocked' | 'no_shared_conflicts';
+
 export interface DraftDoctorCardResponse {
   draftTextEn: string;
   draftTextTl: string;
   aiEdgeCases: ConflictAssessment[];
   usedFallback: boolean;
+  fallbackReason?: DraftFallbackReason;
 }
 
 export interface GenerateStructuredJsonOptions {
@@ -43,6 +53,8 @@ export interface GenerateStructuredJsonOptions {
   schema: Record<string, unknown>;
   model?: string;
   timeoutMs?: number;
+  // Polish logs aggregate status in its route rather than raw provider errors.
+  redactErrorDetails?: boolean;
 }
 
 /**
@@ -102,49 +114,26 @@ export const EXTRACT_CARE_PLAN_SCHEMA: Record<string, unknown> = {
 export const DRAFT_DOCTOR_CARD_SCHEMA: Record<string, unknown> = {
   type: 'object',
   properties: {
-    draftTextEn: {
-      type: 'string',
-      description:
-        'Respectful, non-apologetic English message asking the doctor practical feasibility questions. Only reference sharedConflicts.',
-    },
-    draftTextTl: {
-      type: 'string',
-      description:
-        'Polite Taglish message asking the doctor practical feasibility questions. Only reference sharedConflicts.',
-    },
-    aiEdgeCases: {
-      type: 'array',
-      description:
-        'Optional (0 to 2) genuine practical barriers not already covered by rule_engine. Leave empty if none.',
+    opening: { type: 'integer', enum: [0, 1, 2] },
+    closing: { type: 'integer', enum: [0, 1, 2] },
+    barriers: {
+      type: 'array', maxItems: 40,
       items: {
         type: 'object',
         properties: {
-          carePlanItemId: { type: 'string' },
-          itemName: { type: 'string' },
-          originalInstruction: { type: 'string' },
-          severity: {
-            type: 'string',
-            enum: ['schedule_clash', 'cost_access_barrier'],
-          },
-          reasonEn: { type: 'string' },
-          reasonTl: { type: 'string' },
-          doctorLeverEn: { type: 'string' },
-          doctorLeverTl: { type: 'string' },
-          draftQuestionEn: { type: 'string' },
-          draftQuestionTl: { type: 'string' },
+          id: { type: 'integer', minimum: 0 },
+          style: { type: 'integer', enum: [0, 1] },
+          transition: { type: 'integer', enum: [0, 1, 2] },
         },
-        required: [
-          'carePlanItemId',
-          'itemName',
-          'originalInstruction',
-          'severity',
-          'reasonEn',
-          'reasonTl',
-        ],
+        required: ['id', 'style', 'transition'],
       },
     },
+    selectedConsiderationIds: {
+      type: 'array', maxItems: 2,
+      items: { type: 'integer', minimum: 0 },
+    },
   },
-  required: ['draftTextEn', 'draftTextTl', 'aiEdgeCases'],
+  required: ['opening', 'closing', 'barriers', 'selectedConsiderationIds'],
 };
 
 /**
@@ -249,7 +238,7 @@ export async function generateStructuredJson<T>(
     const rawText = interaction.output_text;
     if (!rawText || typeof rawText !== 'string') {
       const error = 'Gemini returned an empty response body.';
-      console.warn('[KayaKo Gemini]', 'invalid_json', error);
+      if (!options.redactErrorDetails) console.warn('[KayaKo Gemini]', 'invalid_json', error);
       return {
         ok: false,
         reason: 'invalid_json',
@@ -261,8 +250,8 @@ export async function generateStructuredJson<T>(
       const parsed = JSON.parse(stripJsonCodeFence(rawText)) as T;
       return { ok: true, data: parsed };
     } catch (parseErr) {
-      const error = toSafeErrorMessage(parseErr);
-      console.warn('[KayaKo Gemini]', 'invalid_json', error);
+      const error = options.redactErrorDetails ? 'Invalid JSON response' : toSafeErrorMessage(parseErr);
+      if (!options.redactErrorDetails) console.warn('[KayaKo Gemini]', 'invalid_json', error);
       return {
         ok: false,
         reason: 'invalid_json',
@@ -271,18 +260,19 @@ export async function generateStructuredJson<T>(
     }
   } catch (err) {
     if (err instanceof GeminiTimeoutError) {
-      console.warn('[KayaKo Gemini]', 'timeout', err.message);
+      if (!options.redactErrorDetails) console.warn('[KayaKo Gemini]', 'timeout', err.message);
       return {
         ok: false,
         reason: 'timeout',
         error: err.message,
       };
     }
-    const error = toSafeErrorMessage(err);
-    console.warn('[KayaKo Gemini]', 'api_error', error);
+    const rateLimited = typeof err === 'object' && err !== null && 'status' in err && err.status === 429;
+    const error = options.redactErrorDetails ? 'Gemini API request failed' : toSafeErrorMessage(err);
+    if (!options.redactErrorDetails) console.warn('[KayaKo Gemini]', 'api_error', error);
     return {
       ok: false,
-      reason: 'api_error',
+      reason: options.redactErrorDetails && rateLimited ? 'rate_limited' : 'api_error',
       error,
     };
   }
