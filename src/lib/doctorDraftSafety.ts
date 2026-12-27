@@ -42,68 +42,52 @@ export function sanitizePolishedDraft(value: unknown, tone: Locale, approvedDraf
 
 
 
-// Each topic has two equivalent, nonclinical expressions in both languages.
-// These are the only new statements the AI can cause us to render.
-const expressions = {
+// Only rewrite exact, known nonclinical lead clauses from the deterministic
+// rule engine. The question after the em dash is never rewritten. Questions
+// that already express the barrier without a separate lead stay untouched.
+type Topic = 'work_meals' | 'remembering' | 'weekday_schedule' | 'storage' |
+  'affordability' | 'refills' | 'lab_access' | 'followup_access' | 'daily_routine' |
+  'small_print' | 'digital_access' | 'language_access' | 'schedule' | 'access';
+
+const leadRewrites: Partial<Record<Topic, Record<Locale, { original: string; options: [string, string] }>>> = {
   work_meals: {
-    en: ['My work hours or meal breaks make the timing difficult.', 'I find it hard to fit the timing around work or meals.'],
-    tl: ['Mahirap po ang timing dahil sa oras ng trabaho o pagkain.', 'Hirap po akong itugma ang timing sa trabaho o meal breaks.'],
+    en: { original: 'My work hours or meal breaks make this schedule hard to follow',
+      options: ['It is hard to fit this schedule around my work hours or meal breaks', 'My work hours or meal breaks make the timing difficult'] },
+    tl: { original: 'Mahirap po itong tugmaan dahil sa oras ng shift o hindi fixed na meal breaks',
+      options: ['Hirap po akong itugma ito sa oras ng shift o pabago-bagong meal breaks', 'Dahil po sa oras ng shift o hindi regular na meal breaks, mahirap sundin ang schedule'] },
   },
   remembering: {
-    en: ['Remembering the schedule during busy hours can be difficult.', 'I have concerns about remembering the schedule when my routine gets busy.'],
-    tl: ['Mahirap po tandaan ang schedule kapag abala ako.', 'Concern ko po ang pag-alala sa schedule kapag busy ang routine ko.'],
+    en: { original: 'I sometimes struggle to remember mid-shift doses',
+      options: ['I sometimes have trouble remembering doses during my shift', 'Remembering my doses mid-shift is sometimes difficult'] },
+    tl: { original: 'Minsan po nalilimutan ko ang dose sa gitna ng shift',
+      options: ['Minsan po ay hirap akong maalala ang dose sa gitna ng shift', 'May mga pagkakataon pong nalilimutan ko ang dose habang nasa shift'] },
   },
   weekday_schedule: {
-    en: ['Weekday morning availability is a concern for me.', 'I find it difficult to arrange time on weekday mornings.'],
-    tl: ['Concern ko po ang availability sa weekday mornings.', 'Mahirap po akong maglaan ng oras sa weekday mornings.'],
+    en: { original: 'Weekday mornings are difficult with my schedule',
+      options: ['It is hard to make time on weekday mornings', 'My schedule makes weekday mornings difficult'] },
+    tl: { original: 'Mahirap po para sa akin ang weekday morning',
+      options: ['Hirap po akong maglaan ng oras sa weekday mornings', 'Hindi po madali para sa akin ang weekday morning schedule'] },
   },
   storage: {
-    en: ['I do not have a refrigerator at home.', 'My concern is the lack of a refrigerator at home.'],
-    tl: ['Wala po kaming refrigerator sa bahay.', 'Concern ko po na wala kaming ref sa bahay.'],
-  },
-  affordability: {
-    en: ['I am concerned about keeping the expenses manageable.', 'Affordability is a practical concern for me.'],
-    tl: ['Concern ko po kung paano kakayanin ang gastos.', 'Mahalaga po sa akin na abot-kaya ang gastos.'],
+    en: { original: 'We do not have a refrigerator at home',
+      options: ['There is no refrigerator at our home', 'We have no refrigerator at home'] },
+    tl: { original: 'Wala po kaming ref sa bahay',
+      options: ['Wala po kaming refrigerator sa bahay', 'Wala po kaming magagamit na ref sa bahay'] },
   },
   refills: {
-    en: ['I usually buy in smaller batches, so planning refills is a concern.', 'My usual way of buying in smaller batches makes refill planning important.'],
-    tl: ['Paunti-unti po ang bili ko, kaya concern ko ang pagplano ng refills.', 'Dahil paunti-unti po ako bumili, mahalaga ang maayos na refill planning.'],
-  },
-  lab_access: {
-    en: ['Distance or cost makes access to lab services difficult.', 'I have concerns about getting to or affording a lab.'],
-    tl: ['Mahirap po ang access sa lab dahil sa layo o gastos.', 'Concern ko po ang pagpunta sa lab o ang gastos dito.'],
+    en: { original: 'I usually buy in smaller batches',
+      options: ['I usually buy in small quantities', 'I tend to buy in smaller batches'] },
+    tl: { original: 'Paunti-unti o lingguhan po ang bili ko',
+      options: ['Lingguhan o paunti-unti po ako bumili', 'Karaniwan po ay tingi o lingguhan ang bili ko'] },
   },
   followup_access: {
-    en: ['Arranging an in-person follow-up is difficult for me.', 'I have practical concerns about making an in-person visit.'],
-    tl: ['Mahirap po para sa akin ang mag-arrange ng in-person follow-up.', 'May praktikal po akong concern sa pagpunta sa in-person visit.'],
+    en: { original: 'An in-person trip is difficult right now',
+      options: ['It is difficult for me to travel in person right now', 'Making an in-person trip is hard for me at the moment'] },
+    tl: { original: 'Mahirap po makabiyahe para sa face-to-face follow-up',
+      options: ['Hirap po akong bumiyahe para sa face-to-face follow-up', 'Mahirap po ang pagbiyahe ko para sa in-person follow-up'] },
   },
-  daily_routine: {
-    en: ['The timing is difficult to fit into my daily routine.', 'I am concerned about how this fits my usual schedule.'],
-    tl: ['Mahirap po itugma ang timing sa daily routine ko.', 'Concern ko po kung paano ito babagay sa usual schedule ko.'],
-  },
-  small_print: {
-    en: ['Reading small print or written instructions may be difficult for me.', 'I have concerns about reading written instructions.'],
-    tl: ['Maaaring mahirap po para sa akin ang maliit na print o written instructions.', 'Concern ko po ang pagbabasa ng written instructions.'],
-  },
-  digital_access: {
-    en: ['Limited internet access may be a practical difficulty.', 'I have concerns about access to a reliable internet connection.'],
-    tl: ['Maaaring maging balakid po ang limitadong internet access.', 'Concern ko po ang access sa maayos na internet connection.'],
-  },
-  language_access: {
-    en: ['Understanding written instructions in the language used may be difficult.', 'I have concerns about understanding the language of the instructions.'],
-    tl: ['Maaaring mahirap po intindihin ang wikang gamit sa instructions.', 'Concern ko po ang pag-intindi sa wika ng instructions.'],
-  },
-  schedule: {
-    en: ['I have practical concerns about the schedule.', 'Timing is something I would like to discuss.'],
-    tl: ['May concern po ako sa schedule.', 'Gusto ko po sanang pag-usapan ang timing.'],
-  },
-  access: {
-    en: ['I have practical concerns about access or cost.', 'I would appreciate discussing this practical barrier.'],
-    tl: ['May concern po ako sa access o gastos.', 'Gusto ko po sanang pag-usapan ang praktikal na balakid na ito.'],
-  },
-} satisfies Record<string, Record<Locale, [string, string]>>;
+};
 
-type Topic = keyof typeof expressions;
 const ruleTopics: Record<string, Topic> = {
   RULE_01_SHIFT_MEALS: 'work_meals',
   RULE_02_MIDSHIFT_FORGET: 'remembering',
@@ -190,8 +174,8 @@ export function validateDraftRewrite(value: unknown, candidateCount: number, bar
 }
 
 // Reconstruct from the offline draft, asserting the exact expected question
-// line for each approved conflict before inserting a nonclinical explanation.
-// All item names, questions, shared context, multiline notes and the original
+// line for each approved conflict before replacing a known nonclinical lead.
+// All item names, clinical question clauses, shared context, multiline notes and the original
 // clinician-approval closing remain intact. Original instructions stay in the
 // untouched conflict cards and structured Doctor Brief.
 export function reconstructContextualDraft(
@@ -209,12 +193,26 @@ export function reconstructContextualDraft(
     const question = (tone === 'en' ? conflict.draftQuestionEn ?? conflict.reasonEn : conflict.draftQuestionTl ?? conflict.reasonTl);
     const prefix = tone === 'en' ? `• For ${conflict.itemName}: ` : `• Para po sa ${conflict.itemName}: `;
     if (lines[i + 1] !== prefix + question) return null;
-    const explanation = barrier.topics.map(topic => expressions[topic][tone][choice.style]).join(' ');
-    const link = i === 0 ? '' : transitions[tone][choice.transition];
-    const connected = link && !(tone === 'en' && explanation.startsWith('I '))
-      ? link + explanation[0].toLowerCase() + explanation.slice(1)
-      : link + explanation;
-    lines[i + 1] = prefix + connected + ' ' + question;
+    let usedTransition = false;
+    const refined = question.split(/(?<=\?) /).map(part => {
+      if (conflict.source !== 'rule_engine') return part;
+      for (const topic of barrier.topics) {
+        const lead = leadRewrites[topic]?.[tone];
+        if (!lead || !part.startsWith(lead.original + ' — ')) continue;
+        const suffix = part.slice(lead.original.length); // includes the untouched question
+        if (!suffix.endsWith('?')) continue;
+        const explanation = lead.options[choice.style];
+        const link = i === 0 || usedTransition ? '' : transitions[tone][choice.transition];
+        usedTransition = true;
+        const connected = link && !(tone === 'en' && explanation.startsWith('I '))
+          ? link + explanation[0].toLowerCase() + explanation.slice(1)
+          : link + explanation;
+        return connected + suffix;
+      }
+      // Never prepend a paraphrase to an already complete or unfamiliar question.
+      return part;
+    }).join(' ');
+    lines[i + 1] = prefix + refined;
   }
   // Insert gratitude before the immutable safety assurance, not instead of it.
   const closing = gratitude[tone][rewrite.closing];

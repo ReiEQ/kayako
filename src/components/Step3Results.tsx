@@ -4,12 +4,14 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { detectRedFlags } from '@/data/redFlags';
 import type { KayaKoDictionary } from '@/i18n';
 import type { DraftDoctorCardResponse } from '@/lib/gemini';
+import { doctorDraftInputKey, doctorDraftKey, resolveDoctorDraft } from '@/lib/doctorDraftState';
 import { buildDoctorBrief, generateOfflineDoctorCard } from '@/lib/feasibilityEngine';
 import type {
   CarePlan,
   ConflictAssessment,
   ConflictSeverity,
   DoctorBrief,
+  DoctorDraftState,
   Locale,
   PatientConstraints,
 } from '@/types/kayako';
@@ -22,9 +24,9 @@ export interface Step3ResultsProps {
   constraints: PatientConstraints;
   assessments: ConflictAssessment[];
   cardTone: Locale;
-  onChangeAssessments: (next: ConflictAssessment[]) => void;
+  draftState: DoctorDraftState | null;
+  onDoctorDraftChange: (state: DoctorDraftState | null, text: string, nextAssessments?: ConflictAssessment[]) => void;
   onCardToneChange: (tone: Locale) => void;
-  onDoctorCardTextChange?: (text: string) => void;
   onSendToDoctor: (brief: DoctorBrief) => void;
   onBack: () => void;
   onReset: () => void;
@@ -84,7 +86,7 @@ function ConflictCard({
   })));
   const sourceLabel = assessment.source === 'ai_consideration'
     ? dictionary.step3.aiConsiderationBadge
-    : [dictionary.step3.ruleCheckBadge, labels.join(' & ')].filter(Boolean).join(' · ');
+    : [dictionary.step3.ruleCheckBadge, labels.join(', ')].filter(Boolean).join(' · ');
 
   return (
     <article className={`space-y-2 rounded-kayako-card border p-3 ${
@@ -135,9 +137,9 @@ export default function Step3Results({
   constraints,
   assessments,
   cardTone,
-  onChangeAssessments,
+  draftState,
+  onDoctorDraftChange,
   onCardToneChange,
-  onDoctorCardTextChange,
   onSendToDoctor,
   onBack,
   onReset,
@@ -146,9 +148,7 @@ export default function Step3Results({
   const tl = locale === 'tl';
   const messageId = useId();
   const messageRef = useRef<HTMLTextAreaElement>(null);
-  const [edited, setEdited] = useState<{ key: string; text: string } | null>(null);
   const [feedback, setFeedback] = useState<{ key: string; text: string } | null>(null);
-  const [polished, setPolished] = useState<{ key: string; en: string; tl: string } | null>(null);
   const [restoreKey, setRestoreKey] = useState<string | null>(null);
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const requestRef = useRef<{ key: string; controller: AbortController } | null>(null);
@@ -173,10 +173,10 @@ export default function Step3Results({
 
   // A draft is valid only for the exact consent, tone and input state that produced it.
   function consentKey(items: ConflictAssessment[]) {
-    return JSON.stringify([carePlan.id, carePlan.patientLabel, carePlan.items, items, constraints]);
+    return doctorDraftInputKey(carePlan, items, constraints);
   }
   const inputKey = consentKey(assessments);
-  const draftKey = JSON.stringify([inputKey, cardTone]);
+  const draftKey = doctorDraftKey(inputKey, cardTone);
   const isPolishing = pendingKey === draftKey;
 
   // Cancel synchronously when this screen unmounts or the input snapshot changes.
@@ -216,10 +216,8 @@ export default function Step3Results({
     return text;
   }
   const generated = draftFor(assessments, cardTone);
-  const isRefined = polished?.key === inputKey;
-  const generatedDraft = isRefined ? polished[cardTone] : generated;
-  const message = edited?.key === draftKey ? edited.text : generatedDraft;
-  const isManuallyEdited = message !== generatedDraft;
+  const { polished, isRefined, generatedDraft, message, isManuallyEdited } =
+    resolveDoctorDraft(draftState, inputKey, cardTone, generated);
   const confirmingRestore = isManuallyEdited && restoreKey === draftKey;
   const redFlags = detectRedFlags([constraints.optionalNote, message].join(' '));
   const matchedTerms = Array.from(new Set([...carePlan.redFlagMatchedTerms, ...redFlags.redFlagMatchedTerms]));
@@ -234,19 +232,16 @@ export default function Step3Results({
   function restoreDraft() {
     if (!confirmingRestore) return;
     cancelPolish();
-    setEdited(null);
     setRestoreKey(null);
     setFeedback(null);
-    onDoctorCardTextChange?.(generatedDraft);
+    onDoctorDraftChange({ edited: null, polished }, generatedDraft);
   }
 
   function clearEdit(next: ConflictAssessment[], tone: Locale) {
     cancelPolish();
-    setEdited(null);
     setRestoreKey(null);
-    setPolished(null);
     setFeedback(null);
-    onDoctorCardTextChange?.(draftFor(next, tone));
+    onDoctorDraftChange(null, draftFor(next, tone), next);
   }
 
   function toggle(id: string) {
@@ -256,16 +251,15 @@ export default function Step3Results({
         : item
     );
     clearEdit(next, cardTone);
-    onChangeAssessments(next);
   }
 
   function changeTone(tone: Locale) {
     if (tone === cardTone) return;
     cancelPolish();
-    setEdited(null);
     setRestoreKey(null);
     setFeedback(null);
-    onDoctorCardTextChange?.(polished?.key === inputKey ? polished[tone] : draftFor(assessments, tone));
+    onDoctorDraftChange({ edited: null, polished },
+      polished ? polished[tone] : draftFor(assessments, tone));
     onCardToneChange(tone);
   }
 
@@ -367,13 +361,13 @@ export default function Step3Results({
       }
       const next = [...assessments, ...added];
       const nextKey = consentKey(next);
-      setEdited(null);
       setRestoreKey(null);
-      setPolished({ key: nextKey, en: data.draftTextEn, tl: data.draftTextTl });
-      if (added.length) onChangeAssessments(next);
-      onDoctorCardTextChange?.(cardTone === 'en' ? data.draftTextEn : data.draftTextTl);
+      onDoctorDraftChange({
+        edited: null,
+        polished: { key: nextKey, en: data.draftTextEn, tl: data.draftTextTl },
+      }, data[cardTone === 'en' ? 'draftTextEn' : 'draftTextTl'], added.length ? next : undefined);
       setFeedback({
-        key: JSON.stringify([nextKey, cardTone]),
+        key: doctorDraftKey(nextKey, cardTone),
         text: added.length
           ? (tl ? 'Naayos ang draft. Pribado muna ang mga bagong AI consideration.' : 'Draft refined. New AI considerations are private until you choose to share them.')
           : (tl ? 'Naayos ang draft gamit ang AI. Suriin ito bago ibahagi.' : 'Draft refined with AI. Review it before sharing.'),
@@ -416,8 +410,10 @@ export default function Step3Results({
       assessments,
       constraints,
     });
-    onDoctorCardTextChange?.(message);
-    onSendToDoctor(brief);
+    onSendToDoctor({
+      ...brief,
+      hasAdditionalPatientMessage: isManuallyEdited || Boolean(constraints.optionalNote.trim()),
+    });
     setFeedback({ key: draftKey, text: dictionary.step3.sentToDoctorFeedback });
   }
 
@@ -497,10 +493,12 @@ export default function Step3Results({
               onChange={(event) => {
                 cancelPolish();
                 const text = event.target.value;
-                setEdited(text === generatedDraft ? null : { key: draftKey, text });
                 setRestoreKey(null);
                 setFeedback(null);
-                onDoctorCardTextChange?.(text);
+                onDoctorDraftChange({
+                  edited: text === generatedDraft ? null : { key: draftKey, text },
+                  polished,
+                }, text);
               }}
               rows={Math.max(5, Math.min(12, message.split('\n').length * 2))}
               className="w-full resize-y rounded-lg border border-kayako-border bg-background p-2.5 text-sm leading-relaxed text-slate-800"
@@ -554,7 +552,7 @@ export default function Step3Results({
                 <p className="text-xs leading-relaxed text-kayako-muted" aria-live="polite">
                   {isRefined
                     ? (tl ? 'Naayos na ang draft gamit ang AI. Maaari mo pa itong i-edit.' : 'Your draft has been refined. You can still edit it manually.')
-                    : (tl ? 'Inaayos ng AI ang generated draft gamit ang mga aprubadong balakid. Hindi ipinapadala sa AI ang manual edits, optional note o mga tanong.' : 'AI refines the generated draft using approved barrier topics. Your manual edits, questions and optional note are not sent to Gemini.')}
+                    : (tl ? 'Inaayos ng AI ang generated draft gamit ang mga aprubadong balakid. Hindi ipinapadala sa AI ang manual edits, optional note o mga tanong.' : 'AI refines the generated draft using approved barrier topics. Your manual edits, questions and optional note are not sent to AI.')}
                 </p>
               )}
             </div>

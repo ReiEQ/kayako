@@ -113,6 +113,8 @@ export interface DoctorBrief {
   sentAtIso: string;
   cardTone: Locale;                    // 'tl' (Polite Taglish) or 'en' (English)
   patientMessageText: string;          // Final patient-edited discussion card
+  /** Open the message by default if it includes a patient note or manual edits. */
+  hasAdditionalPatientMessage?: boolean;
   sharedConflicts: ConflictAssessment[]; // STRICTLY filtered to includeInDoctorNote === true
   surfacedDoctorLevers: string[];      // Deduplicated clinician levers from shared conflicts/chips
   sharedShiftHours?: string;           // Included ONLY if shiftHours.enabled && includeShiftHoursInNote
@@ -144,6 +146,11 @@ export interface ClinicianReply {
   };
 }
 
+export interface DoctorDraftState {
+  edited: { key: string; text: string } | null;
+  polished: { key: string; en: string; tl: string } | null;
+}
+
 export interface KayaKoSessionState {
   version: 1;
   locale: Locale;
@@ -154,6 +161,8 @@ export interface KayaKoSessionState {
   assessments: ConflictAssessment[];
   cardTone: Locale;
   editedDoctorCardText: string;
+  /** Optional for sessions saved before keyed draft persistence was added. */
+  doctorDraftState?: DoctorDraftState | null;
   sentBrief: DoctorBrief | null;
   clinicianReply: ClinicianReply | null;
 }

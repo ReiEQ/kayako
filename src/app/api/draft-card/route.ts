@@ -247,7 +247,7 @@ export async function POST(request: Request) {
         'Plan a warm, respectful patient-to-doctor message using the approved barrier topics in their supplied order. Return only structured integer selections. The server will write both languages using equivalent vetted language.',
         'opening: 0 thankful, 1 direct and practical, 2 appreciative and gentle. closing: 0 no extra gratitude, 1 guidance helps planning, 2 appreciation for help following the plan.',
         'For EVERY barrier id, return exactly one object with id, style (0 direct statement or 1 reflective patient-centered wording), and transition (0 none, 1 also, 2 in addition). Use the topic context to choose wording and avoid repetitive transitions. The first barrier uses no transition.',
-        'Never invent ids, omit barriers, add new fields or write free text. The original questions and instructions will remain unchanged.',
+        'Never invent ids, omit barriers, add new fields or write free text. The server replaces only known nonclinical lead clauses without adding duplicates; actual clinical question clauses and instructions remain unchanged.',
         'Select at most two candidate IDs of different kinds from the supplied list. These are already evidence-grounded practical considerations, not medical recommendations. If unsure or list is empty, return []. Never invent an ID.',
       ].join(' '),
       input: JSON.stringify(context),
