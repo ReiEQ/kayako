@@ -32,7 +32,7 @@ export default function AppHeader({
           <p className="text-lg font-bold tracking-tight text-[#0F766E] sm:text-xl">
             {dictionary.app.brandName}
           </p>
-          <p className="hidden truncate text-xs text-slate-600 sm:block">
+          <p className="hidden text-xs leading-snug text-slate-600 sm:block">
             {dictionary.app.tagline}
           </p>
         </div>
