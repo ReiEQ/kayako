@@ -34,6 +34,7 @@ async function main() {
   delete process.env.GEMINI_TEXT_MODEL;
   delete process.env.GEMINI_POLISH_MODEL;
   const visionModel = gemini.DEFAULT_GEMINI_MODEL;
+  assert.equal(visionModel, process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite');
 
   const result = await run(pasted);
   assert.equal(calls.at(-1).model, 'gemini-3.5-flash-lite');
@@ -60,7 +61,7 @@ async function main() {
   process.env.GEMINI_TEXT_MODEL = '  ';
   await run(pasted);
   assert.equal(calls.at(-1).model, 'gemini-3.5-flash-lite');
-  console.log('PASS: independent text model/default/override; existing image and Polish routing unchanged');
+  console.log('PASS: independent text, image and Polish model defaults/overrides');
 
   for (const failure of ['missing_api_key', 'timeout', 'api_error', 'invalid_json', 'rate_limited']) {
     response = { ok: false, reason: failure };
