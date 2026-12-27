@@ -12,6 +12,8 @@ import type {
   MedicationCourseType,
 } from '@/types/kayako';
 
+export const maxDuration = 30;
+
 const MAX_TEXT_LENGTH = 12_000;
 const MAX_BASE64_LENGTH = 6_000_000;
 

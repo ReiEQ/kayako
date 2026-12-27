@@ -4,7 +4,7 @@ import type { CarePlanItem, ConflictAssessment } from '../types/kayako';
 export const DEFAULT_GEMINI_MODEL =
   process.env.GEMINI_MODEL?.trim() || 'gemini-helium';
 
-export const DEFAULT_GEMINI_TIMEOUT_MS = 12_000;
+export const DEFAULT_GEMINI_TIMEOUT_MS = 25_000;
 
 export type SupportedImageMimeType = 'image/png' | 'image/jpeg' | 'image/webp';
 
@@ -245,10 +245,12 @@ export async function generateStructuredJson<T>(
 
     const rawText = interaction.output_text;
     if (!rawText || typeof rawText !== 'string') {
+      const error = 'Gemini returned an empty response body.';
+      console.warn('[KayaKo Gemini]', 'invalid_json', error);
       return {
         ok: false,
         reason: 'invalid_json',
-        error: 'Gemini returned an empty response body.',
+        error,
       };
     }
 
@@ -256,24 +258,29 @@ export async function generateStructuredJson<T>(
       const parsed = JSON.parse(stripJsonCodeFence(rawText)) as T;
       return { ok: true, data: parsed };
     } catch (parseErr) {
+      const error = toSafeErrorMessage(parseErr);
+      console.warn('[KayaKo Gemini]', 'invalid_json', error);
       return {
         ok: false,
         reason: 'invalid_json',
-        error: toSafeErrorMessage(parseErr),
+        error,
       };
     }
   } catch (err) {
     if (err instanceof GeminiTimeoutError) {
+      console.warn('[KayaKo Gemini]', 'timeout', err.message);
       return {
         ok: false,
         reason: 'timeout',
         error: err.message,
       };
     }
+    const error = toSafeErrorMessage(err);
+    console.warn('[KayaKo Gemini]', 'api_error', error);
     return {
       ok: false,
       reason: 'api_error',
-      error: toSafeErrorMessage(err),
+      error,
     };
   }
 }
